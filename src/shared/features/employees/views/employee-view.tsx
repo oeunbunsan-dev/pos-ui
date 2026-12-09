@@ -17,7 +17,7 @@ import {
   Trash2,
 } from "lucide-react"
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -39,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -47,19 +48,41 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { toast } from "@/components/ui/toast"
+import {
+  employeeService,
+  type EmployeeApiRecord,
+} from "@/src/shared/apis/services/employee.service"
+import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import {
   EmployeeFormDialog,
   type EmployeeFormValues,
 } from "@/src/shared/features/employees/components/employee-form-dialog"
 import {
   getInitials,
-  INITIAL_EMPLOYEES,
   type Employee,
   type EmployeeRole,
 } from "@/src/shared/features/employees/data/employee-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
+import { getApiErrorMessage } from "@/src/shared/utils/api-error"
 
 const PAGE_SIZE = 8
+
+function mapEmployeeRecord(record: EmployeeApiRecord): Employee {
+  return {
+    id: record.id,
+    personId: record.personId,
+    name: record.name,
+    username: record.username,
+    email: record.email ?? "",
+    phoneNumber: record.phoneNumber ?? "",
+    role: record.role,
+    location: record.location,
+    avatarUrl: record.avatarUrl ?? null,
+    active: record.active,
+    permissions: record.permissions ?? [],
+  }
+}
 
 interface VisibleColumns {
   personId: boolean
@@ -84,8 +107,11 @@ const ROLE_BADGE_STYLE: Record<EmployeeRole, string> = {
 export function EmployeeView() {
   const { t } = useAppSettings()
 
-  const [employees, setEmployees] =
-    React.useState<Employee[]>(INITIAL_EMPLOYEES)
+  const [employees, setEmployees] = React.useState<Employee[]>([])
+  const [employeeTotal, setEmployeeTotal] = React.useState(0)
+  const [totalPages, setTotalPages] = React.useState(1)
+  const [isLoading, setIsLoading] = React.useState(true)
+  const [refreshKey, setRefreshKey] = React.useState(0)
   const [searchInput, setSearchInput] = React.useState("")
   const [appliedSearch, setAppliedSearch] = React.useState("")
   const [roleFilter, setRoleFilter] = React.useState<string>("all")
@@ -111,32 +137,52 @@ export function EmployeeView() {
     inventory: t.employees.roleInventory,
   }
 
-  const filteredEmployees = React.useMemo(() => {
-    const query = appliedSearch.trim().toLowerCase()
-    return employees.filter((emp) => {
-      const matchesRole = roleFilter === "all" || emp.role === roleFilter
-      if (!matchesRole) return false
-      if (!query) return true
-      return (
-        emp.name.toLowerCase().includes(query) ||
-        emp.username.toLowerCase().includes(query) ||
-        emp.email.toLowerCase().includes(query) ||
-        emp.phoneNumber.toLowerCase().includes(query) ||
-        String(emp.personId).includes(query)
-      )
-    })
-  }, [employees, appliedSearch, roleFilter])
+  React.useEffect(() => {
+    let isCurrentRequest = true
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredEmployees.length / PAGE_SIZE)
-  )
+    const fetchEmployees = async () => {
+      setIsLoading(true)
+      try {
+        const response = await employeeService.listEmployees({
+          search: appliedSearch.trim() || undefined,
+          role: roleFilter === "all" ? undefined : (roleFilter as EmployeeRole),
+          page: currentPage,
+          limit: PAGE_SIZE,
+        })
+
+        if (isCurrentRequest) {
+          setEmployees(response.data.map(mapEmployeeRecord))
+          setEmployeeTotal(response.meta.total)
+          const nextTotalPages = Math.max(1, response.meta.totalPages)
+          setTotalPages(nextTotalPages)
+          if (currentPage > nextTotalPages) {
+            setCurrentPage(nextTotalPages)
+          }
+        }
+      } catch (error) {
+        if (isCurrentRequest) {
+          console.error("Error fetching employees:", error)
+          toast.add({
+            type: "error",
+            title: t.employees.requestError,
+            description: getApiErrorMessage(error),
+          })
+        }
+      } finally {
+        if (isCurrentRequest) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    void fetchEmployees()
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [appliedSearch, currentPage, roleFilter, refreshKey, t.employees.requestError])
+
   const safePage = Math.min(currentPage, totalPages)
-
-  const paginatedEmployees = React.useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE
-    return filteredEmployees.slice(start, start + PAGE_SIZE)
-  }, [filteredEmployees, safePage])
 
   const pageNumbers = React.useMemo(
     () => Array.from({ length: totalPages }, (_, index) => index + 1),
@@ -144,8 +190,8 @@ export function EmployeeView() {
   )
 
   const allOnPageSelected =
-    paginatedEmployees.length > 0 &&
-    paginatedEmployees.every((emp) => selectedIds.includes(emp.id))
+    employees.length > 0 &&
+    employees.every((emp) => selectedIds.includes(emp.id))
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -155,10 +201,10 @@ export function EmployeeView() {
 
   const handleToggleAllOnPage = (checked: boolean) => {
     if (checked) {
-      const pageIds = paginatedEmployees.map((emp) => emp.id)
+      const pageIds = employees.map((emp) => emp.id)
       setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])))
     } else {
-      const pageIdSet = new Set(paginatedEmployees.map((emp) => emp.id))
+      const pageIdSet = new Set(employees.map((emp) => emp.id))
       setSelectedIds((prev) => prev.filter((id) => !pageIdSet.has(id)))
     }
   }
@@ -179,77 +225,133 @@ export function EmployeeView() {
     setDialogOpen(true)
   }
 
-  const handleSaveEmployee = (values: EmployeeFormValues) => {
+  const handleSaveEmployee = async (values: EmployeeFormValues) => {
     if (editingEmployee) {
-      setEmployees((prev) =>
-        prev.map((emp) =>
-          emp.id === editingEmployee.id ? { ...emp, ...values } : emp
-        )
-      )
+      await employeeService.updateEmployee(editingEmployee.id, {
+        name: values.name,
+        username: values.username,
+        email: values.email || null,
+        phoneNumber: values.phoneNumber || null,
+        ...(values.password ? { password: values.password } : {}),
+        role: values.role,
+        location: values.location,
+        avatarUrl: values.avatarUrl || null,
+        active: values.active,
+        permissions: values.permissions,
+      })
     } else {
-      const maxPersonId = employees.reduce(
-        (max, emp) => (emp.personId > max ? emp.personId : max),
-        7
-      )
-      const nextPersonId = maxPersonId + 1
-      const newEmployee: Employee = {
-        id: `emp-${nextPersonId}`,
-        personId: nextPersonId,
-        ...values,
-      }
-      setEmployees((prev) => [newEmployee, ...prev])
+      await employeeService.createEmployee({
+        name: values.name,
+        username: values.username,
+        email: values.email || null,
+        phoneNumber: values.phoneNumber || null,
+        password: values.password ?? "",
+        role: values.role,
+        location: values.location,
+        avatarUrl: values.avatarUrl || null,
+        active: values.active,
+        permissions: values.permissions,
+      })
       setCurrentPage(1)
+    }
+    setRefreshKey((prev) => prev + 1)
+  }
+
+  const handleToggleActive = async (emp: Employee) => {
+    try {
+      await employeeService.updateEmployeeStatus(emp.id, !emp.active)
+      setRefreshKey((prev) => prev + 1)
+    } catch (error) {
+      console.error("Error updating employee status:", error)
+      toast.add({
+        type: "error",
+        title: t.employees.statusError,
+        description: getApiErrorMessage(error),
+      })
     }
   }
 
-  const handleToggleActive = (id: string) => {
-    setEmployees((prev) =>
-      prev.map((emp) =>
-        emp.id === id ? { ...emp, active: !emp.active } : emp
-      )
-    )
+  const handleDeleteEmployee = async (id: string) => {
+    try {
+      await employeeService.deleteEmployee(id)
+      setSelectedIds((prev) => prev.filter((existing) => existing !== id))
+      setRefreshKey((prev) => prev + 1)
+    } catch (error) {
+      console.error("Error deleting employee:", error)
+      toast.add({
+        type: "error",
+        title: t.employees.deleteError,
+        description: getApiErrorMessage(error),
+      })
+    }
   }
 
-  const handleDeleteEmployee = (id: string) => {
-    setEmployees((prev) => prev.filter((emp) => emp.id !== id))
-    setSelectedIds((prev) => prev.filter((existing) => existing !== id))
+  const handleDeleteSelected = async () => {
+    if (selectedIds.length === 0) return
+
+    try {
+      await employeeService.bulkDeleteEmployees(selectedIds)
+      setSelectedIds([])
+      setRefreshKey((prev) => prev + 1)
+    } catch (error) {
+      console.error("Error deleting selected employees:", error)
+      toast.add({
+        type: "error",
+        title: t.employees.deleteError,
+        description: getApiErrorMessage(error),
+      })
+    }
   }
 
-  const handleDeleteSelected = () => {
-    const selectedSet = new Set(selectedIds)
-    setEmployees((prev) => prev.filter((emp) => !selectedSet.has(emp.id)))
-    setSelectedIds([])
-  }
+  const handleExportCsv = async () => {
+    try {
+      const exportEmployees: Employee[] = []
+      for (let page = 1; page <= totalPages; page += 1) {
+        const response = await employeeService.listEmployees({
+          search: appliedSearch.trim() || undefined,
+          role: roleFilter === "all" ? undefined : (roleFilter as EmployeeRole),
+          page,
+          limit: PAGE_SIZE,
+        })
+        exportEmployees.push(...response.data.map(mapEmployeeRecord))
+      }
 
-  const handleExportCsv = () => {
-    const header = [
-      "Person ID",
-      "Name",
-      "Username",
-      "Email",
-      "Phone Number",
-      "Role",
-      "Location",
-      "Status",
-    ]
-    const rows = filteredEmployees.map((emp) => [
-      String(emp.personId),
-      `"${emp.name.replace(/"/g, '""')}"`,
-      emp.username,
-      emp.email,
-      emp.phoneNumber,
-      emp.role,
-      emp.location,
-      emp.active ? "Active" : "Inactive",
-    ])
-    const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n")
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement("a")
-    link.href = url
-    link.download = "employees.csv"
-    link.click()
-    URL.revokeObjectURL(url)
+      const header = [
+        "Person ID",
+        "Name",
+        "Username",
+        "Email",
+        "Phone Number",
+        "Role",
+        "Location",
+        "Status",
+      ]
+      const rows = exportEmployees.map((emp) => [
+        String(emp.personId),
+        `"${emp.name.replace(/"/g, '""')}"`,
+        emp.username,
+        emp.email,
+        emp.phoneNumber,
+        emp.role,
+        `"${emp.location.replace(/"/g, '""')}"`,
+        emp.active ? "Active" : "Inactive",
+      ])
+      const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n")
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = "employees.csv"
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error("Error exporting employees:", error)
+      toast.add({
+        type: "error",
+        title: t.employees.requestError,
+        description: getApiErrorMessage(error),
+      })
+    }
   }
 
   const toggleColumn = (key: keyof VisibleColumns) => {
@@ -401,7 +503,7 @@ export function EmployeeView() {
               {t.nav.employees}
             </h2>
             <Badge className="h-5.5 rounded-full bg-blue-600 px-2.5 text-xs font-semibold text-white tabular-nums">
-              {filteredEmployees.length}
+              {employeeTotal}
             </Badge>
           </div>
 
@@ -486,7 +588,13 @@ export function EmployeeView() {
         </CardHeader>
 
         <CardContent className="p-0">
-          {paginatedEmployees.length === 0 ? (
+          {isLoading && employees.length === 0 ? (
+            <div className="space-y-2 p-5">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <Skeleton key={index} className="h-12 w-full rounded-lg" />
+              ))}
+            </div>
+          ) : employees.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-14 text-center">
               <div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                 <IdCard className="size-5" />
@@ -557,7 +665,7 @@ export function EmployeeView() {
               </TableHeader>
 
               <TableBody>
-                {paginatedEmployees.map((emp) => {
+                {employees.map((emp) => {
                   const isSelected = selectedIds.includes(emp.id)
                   return (
                     <TableRow
@@ -604,7 +712,7 @@ export function EmployeeView() {
                                 <span>{t.employees.edit}</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={() => handleToggleActive(emp.id)}
+                                onClick={() => handleToggleActive(emp)}
                               >
                                 <Power className="size-3.5" />
                                 <span>{t.employees.toggleStatus}</span>
@@ -713,6 +821,13 @@ export function EmployeeView() {
                         <TableCell className="pr-5 text-right">
                           <div className="flex justify-end">
                             <Avatar className="size-9 ring-1 ring-border">
+                              {resolveImageUrl(emp.avatarUrl) && (
+                                <AvatarImage
+                                  src={resolveImageUrl(emp.avatarUrl)}
+                                  alt={emp.name}
+                                  className="object-cover"
+                                />
+                              )}
                               <AvatarFallback className="bg-blue-600/10 text-xs font-semibold text-blue-700 dark:text-blue-300">
                                 {getInitials(emp.name)}
                               </AvatarFallback>

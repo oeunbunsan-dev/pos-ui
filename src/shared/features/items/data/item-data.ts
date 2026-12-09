@@ -6,6 +6,8 @@ export interface PosItem {
   costPrice: number
   sellingPrice: number
   quantity: number | null
+  lowStockThreshold?: number
+  imageUrl?: string | null
   imageTone?: "amber" | "emerald" | "blue" | "rose" | null
 }
 

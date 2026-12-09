@@ -28,7 +28,26 @@ export interface AuthResponse {
   }
 }
 
+export interface AuthMeResponse {
+  id: string
+  personId: number
+  name: string
+  username: string
+  email: string | null
+  phoneNumber: string | null
+  role: "admin" | "manager" | "cashier" | "inventory"
+  location: string
+  avatarUrl: string | null
+  active: boolean
+  permissions: string[]
+}
+
 class AuthService {
+  getMe = async (): Promise<AuthMeResponse> => {
+    const res = await apiInstance.get<AuthMeResponse>("/auth/me")
+    return res.data
+  }
+
   register = async (credentials: RegisterCredentials): Promise<AuthResponse> => {
     const res = await apiInstance.post<AuthResponse>(
       "/auth/register",
@@ -37,16 +56,35 @@ class AuthService {
     return res.data
   }
 
-  login = async (credentials: LoginCredentials): Promise<any> => {
+  login = async (credentials: LoginCredentials): Promise<AuthResponse> => {
     const res = await apiInstance.post<AuthResponse>("/auth/login", credentials)
+    const payload = res.data
 
-    const accessToken : any = res?.data?.accessToken;
+    const accessToken =
+      payload?.accessToken ??
+      payload?.access_token ??
+      payload?.token ??
+      payload?.data?.accessToken ??
+      payload?.data?.access_token ??
+      payload?.data?.token
 
-    alert("Access Token: " + accessToken);
+    const refreshToken =
+      payload?.refreshToken ??
+      payload?.refresh_token ??
+      payload?.data?.refreshToken ??
+      payload?.data?.refresh_token
 
-    tokenStorage.setAccessToken(accessToken);
- 
-  };
+    if (!accessToken) {
+      throw new Error("Authentication failed: no access token returned.")
+    }
+
+    await tokenStorage.setAccessToken(accessToken)
+    if (refreshToken) {
+      await tokenStorage.setRefreshToken(refreshToken)
+    }
+
+    return payload
+  }
 
   logout = async (): Promise<void> => {
     await tokenStorage.clear()

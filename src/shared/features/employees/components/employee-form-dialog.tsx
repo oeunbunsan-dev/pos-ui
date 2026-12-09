@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { ImageUploadField } from "@/src/shared/components/customs/form/image-upload-field"
 import { CUSTOMER_LOCATIONS } from "@/src/shared/features/customer/data/customer-data"
 import {
   ALL_PERMISSIONS,
@@ -31,14 +32,17 @@ import {
   type PermissionModule,
 } from "@/src/shared/features/employees/data/employee-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
+import { getApiErrorMessage } from "@/src/shared/utils/api-error"
 
 export interface EmployeeFormValues {
   name: string
   username: string
   email: string
   phoneNumber: string
+  password?: string
   role: EmployeeRole
   location: string
+  avatarUrl: string | null
   active: boolean
   permissions: PermissionModule[]
 }
@@ -47,7 +51,7 @@ interface EmployeeFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   editingEmployee: Employee | null
-  onSubmit: (values: EmployeeFormValues) => void
+  onSubmit: (values: EmployeeFormValues) => Promise<void>
 }
 
 export function EmployeeFormDialog({
@@ -66,16 +70,22 @@ export function EmployeeFormDialog({
   const [phoneNumber, setPhoneNumber] = React.useState(
     editingEmployee?.phoneNumber ?? ""
   )
+  const [password, setPassword] = React.useState("")
   const [role, setRole] = React.useState<EmployeeRole>(
     editingEmployee?.role ?? "cashier"
   )
   const [location, setLocation] = React.useState<string>(
     editingEmployee?.location || CUSTOMER_LOCATIONS[0]
   )
+  const [avatarUrl, setAvatarUrl] = React.useState<string | null>(
+    editingEmployee?.avatarUrl ?? null
+  )
   const [active, setActive] = React.useState(editingEmployee?.active ?? true)
   const [permissions, setPermissions] = React.useState<PermissionModule[]>(
     editingEmployee?.permissions ?? ROLE_DEFAULT_PERMISSIONS.cashier
   )
+  const [submitError, setSubmitError] = React.useState("")
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
 
   const roleLabels: Record<EmployeeRole, string> = {
     admin: t.employees.roleAdmin,
@@ -102,26 +112,38 @@ export function EmployeeFormDialog({
     )
   }
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!name.trim() || !username.trim()) return
+    if (!name.trim() || !username.trim() || isSubmitting) return
+    if (!editingEmployee && password.length < 6) return
 
-    onSubmit({
-      name: name.trim(),
-      username: username.trim().toLowerCase(),
-      email: email.trim(),
-      phoneNumber: phoneNumber.trim(),
-      role,
-      location,
-      active,
-      permissions,
-    })
-    onOpenChange(false)
+    setSubmitError("")
+    setIsSubmitting(true)
+    try {
+      await onSubmit({
+        name: name.trim(),
+        username: username.trim().toLowerCase(),
+        email: email.trim(),
+        phoneNumber: phoneNumber.trim(),
+        ...(password ? { password } : {}),
+        role,
+        location,
+        avatarUrl: avatarUrl?.trim() || null,
+        active,
+        permissions,
+      })
+      onOpenChange(false)
+    } catch (error) {
+      console.error("Error saving employee:", error)
+      setSubmitError(getApiErrorMessage(error, t.employees.saveError))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {editingEmployee
@@ -134,6 +156,15 @@ export function EmployeeFormDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <ImageUploadField
+            value={avatarUrl}
+            onChange={setAvatarUrl}
+            folder="profiles"
+            variant="avatar"
+            label={t.header.profile}
+            disabled={isSubmitting}
+          />
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="emp-name">{t.employees.name}</Label>
@@ -181,6 +212,25 @@ export function EmployeeFormDialog({
                 onChange={(e) => setPhoneNumber(e.target.value)}
               />
             </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="emp-password">{t.employees.password}</Label>
+            <Input
+              id="emp-password"
+              type="password"
+              placeholder={
+                editingEmployee
+                  ? t.employees.passwordEditPlaceholder
+                  : t.employees.passwordPlaceholder
+              }
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              minLength={editingEmployee && !password ? undefined : 6}
+              maxLength={128}
+              required={!editingEmployee}
+              autoComplete="new-password"
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -269,16 +319,24 @@ export function EmployeeFormDialog({
             </div>
           </div>
 
+          {submitError && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {submitError}
+            </p>
+          )}
+
           <DialogFooter className="pt-2">
             <Button
               type="button"
               variant="outline"
+              disabled={isSubmitting}
               onClick={() => onOpenChange(false)}
             >
               {t.employees.cancel}
             </Button>
             <Button
               type="submit"
+              disabled={isSubmitting}
               className="bg-blue-600 text-white hover:bg-blue-700"
             >
               {editingEmployee

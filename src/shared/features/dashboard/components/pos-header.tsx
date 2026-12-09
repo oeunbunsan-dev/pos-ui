@@ -11,7 +11,7 @@ import {
   User,
 } from "lucide-react"
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -24,8 +24,15 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
-import { authService } from "@/src/shared/apis/services/auth.service"
+import {
+  authService,
+  type AuthMeResponse,
+} from "@/src/shared/apis/services/auth.service"
+import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import { NAV_ITEMS } from "@/src/shared/features/dashboard/data/dashboard-data"
+import { StockAlertsBell } from "@/src/shared/features/dashboard/components/stock-alerts-bell"
+import { getInitials } from "@/src/shared/features/employees/data/employee-data"
+import { PROFILE_UPDATED_EVENT } from "@/src/shared/features/profile/views/profile-view"
 import type { Locale } from "@/src/shared/i18n/translations"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
@@ -51,11 +58,17 @@ export function PosHeader() {
   const router = useRouter()
   const { locale, setLocale, t } = useAppSettings()
   const [formattedTime, setFormattedTime] = React.useState<string>("")
+  const [currentUser, setCurrentUser] = React.useState<AuthMeResponse | null>(
+    null
+  )
 
   const currentLanguage =
     HEADER_LANGUAGES.find((lang) => lang.code === locale) ?? HEADER_LANGUAGES[0]
 
   const pageTitle = React.useMemo(() => {
+    if (pathname === "/profile" || pathname.startsWith("/profile/")) {
+      return t.header.profile
+    }
     if (pathname === "/settings" || pathname.startsWith("/settings/")) {
       return t.nav.settings
     }
@@ -72,6 +85,40 @@ export function PosHeader() {
     return () => window.clearInterval(interval)
   }, [])
 
+  React.useEffect(() => {
+    let cancelled = false
+    const loadMe = () => {
+      authService
+        .getMe()
+        .then((profile) => {
+          if (!cancelled) {
+            setCurrentUser(profile)
+          }
+        })
+        .catch(() => {
+          // Ignore if unauthenticated or offline
+        })
+    }
+    loadMe()
+    window.addEventListener(PROFILE_UPDATED_EVENT, loadMe)
+    return () => {
+      cancelled = true
+      window.removeEventListener(PROFILE_UPDATED_EVENT, loadMe)
+    }
+  }, [])
+
+  const displayName = currentUser?.name || "SMALL Operation"
+  const displayRole = currentUser
+    ? currentUser.role === "admin"
+      ? t.employees.roleAdmin
+      : currentUser.role === "manager"
+        ? t.employees.roleManager
+        : currentUser.role === "cashier"
+          ? t.employees.roleCashier
+          : t.employees.roleInventory
+    : t.header.administrator
+  const displayAvatarUrl = resolveImageUrl(currentUser?.avatarUrl)
+
   return (
     <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/85 px-4 backdrop-blur-md lg:px-6">
       <div className="flex items-center gap-2.5">
@@ -87,6 +134,8 @@ export function PosHeader() {
           <Clock className="size-3.5 text-blue-600" />
           <span>{formattedTime || "02:20 pm · 24-03-2021"}</span>
         </div>
+
+        <StockAlertsBell />
 
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -137,16 +186,23 @@ export function PosHeader() {
             }
           >
             <Avatar size="sm" className="ring-1 ring-blue-600/20">
+              {displayAvatarUrl && (
+                <AvatarImage
+                  src={displayAvatarUrl}
+                  alt={displayName}
+                  className="object-cover"
+                />
+              )}
               <AvatarFallback className="bg-blue-600/10 text-[11px] font-semibold text-blue-700">
-                SO
+                {getInitials(displayName)}
               </AvatarFallback>
             </Avatar>
             <div className="hidden flex-col items-start text-left leading-tight sm:flex">
               <span className="text-xs font-semibold text-foreground">
-                SMALL Operation
+                {displayName}
               </span>
               <span className="text-[10px] text-muted-foreground">
-                {t.header.administrator}
+                {displayRole}
               </span>
             </div>
             <ChevronDown className="hidden size-3.5 text-muted-foreground sm:inline" />
@@ -154,7 +210,7 @@ export function PosHeader() {
           <DropdownMenuContent align="end" className="w-48">
             <DropdownMenuGroup>
               <DropdownMenuLabel>{t.header.account}</DropdownMenuLabel>
-              <DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push("/profile")}>
                 <User className="size-4" />
                 <span>{t.header.profile}</span>
               </DropdownMenuItem>

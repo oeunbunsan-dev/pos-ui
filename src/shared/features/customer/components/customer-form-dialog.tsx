@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { ImageUploadField } from "@/src/shared/components/customs/form/image-upload-field"
 import {
   CUSTOMER_LOCATIONS,
   type Customer,
@@ -31,6 +32,7 @@ export interface CustomerFormValues {
   phoneNumber: string
   address1: string
   location: string
+  avatarUrl: string | null
 }
 
 interface CustomerFormDialogProps {
@@ -57,6 +59,9 @@ export function CustomerFormDialog({
   const [location, setLocation] = React.useState<string>(
     editingCustomer?.location || CUSTOMER_LOCATIONS[0]
   )
+  const [avatarUrl, setAvatarUrl] = React.useState<string | null>(
+    editingCustomer?.avatarUrl ?? null
+  )
   const [submitError, setSubmitError] = React.useState("")
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
@@ -72,6 +77,7 @@ export function CustomerFormDialog({
         phoneNumber: phoneNumber.trim(),
         address1: address1.trim(),
         location,
+        avatarUrl: avatarUrl?.trim() || null,
       })
       onOpenChange(false)
     } catch (error) {
@@ -91,7 +97,7 @@ export function CustomerFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {editingCustomer
@@ -106,6 +112,15 @@ export function CustomerFormDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <ImageUploadField
+            value={avatarUrl}
+            onChange={setAvatarUrl}
+            folder="avatars"
+            variant="avatar"
+            label={t.customers.avatar}
+            disabled={isSubmitting}
+          />
+
           <div className="grid gap-2">
             <Label htmlFor="customer-name">{t.customers.name}</Label>
             <Input

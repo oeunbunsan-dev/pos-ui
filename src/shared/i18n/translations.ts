@@ -21,6 +21,8 @@ export interface TranslationDictionary {
     receiving: string
     sales: string
     employees: string
+    roles: string
+    auditLogs: string
     settings: string
     logout: string
   }
@@ -33,6 +35,8 @@ export interface TranslationDictionary {
     receiving: string
     sales: string
     employees: string
+    roles: string
+    auditLogs: string
   }
   header: {
     language: string
@@ -74,6 +78,17 @@ export interface TranslationDictionary {
     dayPrefix: string
     salesLabel: string
   }
+  stockAlerts: {
+    title: string
+    subtitle: string
+    outOfStock: string
+    lowStock: string
+    leftSuffix: string
+    restock: string
+    viewAll: string
+    healthyTitle: string
+    healthyDesc: string
+  }
   common: {
     backToDashboard: string
     defaultBadge: string
@@ -102,6 +117,84 @@ export interface TranslationDictionary {
       googleSansDesc: string
       interDesc: string
     }
+    appearance: {
+      sidebarCardTitle: string
+      sidebarCardDesc: string
+      sidebarBgLabel: string
+      sidebarBgDesc: string
+      customColorLabel: string
+      sidebarAccentLabel: string
+      sidebarAccentDesc: string
+      sidebarFlowerLabel: string
+      sidebarFlowerDesc: string
+      flowerOpacityLabel: string
+      fontSizeCardTitle: string
+      fontSizeCardDesc: string
+      baseFontSizeLabel: string
+      minFontSizeLabel: string
+      maxFontSizeLabel: string
+      activeScaleLabel: string
+      sizePresets: {
+        compact: string
+        normal: string
+        large: string
+        extraLarge: string
+      }
+      displayCardTitle: string
+      displayCardDesc: string
+      themeModeLabel: string
+      themeLight: string
+      themeDark: string
+      themeSystem: string
+      borderRadiusLabel: string
+      radiusSharp: string
+      radiusDefault: string
+      radiusSoft: string
+      radiusRounded: string
+    }
+  }
+  profile: {
+    title: string
+    subtitle: string
+    personalInfoTitle: string
+    personalInfoDesc: string
+    avatarLabel: string
+    fullNameLabel: string
+    usernameLabel: string
+    emailLabel: string
+    phoneLabel: string
+    locationLabel: string
+    saveChanges: string
+    saving: string
+    discardChanges: string
+    updateSuccess: string
+    updateError: string
+    loadError: string
+    retry: string
+    securityTitle: string
+    securityDesc: string
+    newPasswordLabel: string
+    newPasswordPlaceholder: string
+    confirmPasswordLabel: string
+    confirmPasswordPlaceholder: string
+    updatePassword: string
+    updatingPassword: string
+    passwordMinLengthError: string
+    passwordMismatchError: string
+    passwordUpdateSuccess: string
+    passwordUpdateError: string
+    accessTitle: string
+    accessDesc: string
+    roleLabel: string
+    statusLabel: string
+    activeStatus: string
+    inactiveStatus: string
+    personIdLabel: string
+    permissionsLabel: string
+    fullSystemAccess: string
+    noPermissions: string
+    openSettings: string
+    signOut: string
   }
   customers: {
     searchPlaceholder: string
@@ -176,12 +269,62 @@ export interface TranslationDictionary {
     createItem: string
     saveError: string
     requestError: string
+    generateUpc: string
+    generateUpcError: string
+    printSticker: string
+    newCategory: string
+    createCategoryTitle: string
+    createCategoryDesc: string
+    categoryName: string
+    createCategory: string
+    categoryCreated: string
+    categoryCreateError: string
+    printBarcodes: string
+    noUpcToPrint: string
+    importCsv: string
+    importCsvTitle: string
+    importCsvDesc: string
+    importSelectFile: string
+    downloadTemplate: string
+    chooseCsv: string
+    importInvalidCsv: string
+    importRowsReady: string
+    importMissingUpc: string
+    autoGenerateUpc: string
+    importingProgress: string
+    startImport: string
+    importCompleteTitle: string
+    scanCreateHint: string
+    printLabelsTitle: string
+    printLabelsDesc: string
+    labelSizeLabel: string
+    presetThermal40x30: string
+    presetThermal50x30: string
+    presetThermal35x22: string
+    presetA4Sheet: string
+    showStoreName: string
+    labelPreview: string
+    copiesPerItem: string
+    matchStockQty: string
+    inStockShort: string
+    totalLabelsCount: string
+    stockStatusLabel: string
+    stockAll: string
+    stockInStock: string
+    stockLowStock: string
+    stockOutOfStock: string
+    stockUntracked: string
+    lowStockThreshold: string
+    lowStockThresholdPlaceholder: string
+    restock: string
   }
   sales: {
     searchPlaceholder: string
     allCategories: string
     inStock: string
     outOfStock: string
+    lowStock: string
+    inStockOnly: string
     cartTitle: string
     itemsCount: string
     customerLabel: string
@@ -212,6 +355,10 @@ export interface TranslationDictionary {
     printReceipt: string
     newSale: string
     noProductsFound: string
+    requestError: string
+    checkoutError: string
+    barcodeNotFound: string
+    barcodeOutOfStock: string
   }
   suppliers: {
     searchPlaceholder: string
@@ -251,6 +398,8 @@ export interface TranslationDictionary {
     cancel: string
     saveChanges: string
     createSupplier: string
+    saveError: string
+    requestError: string
   }
   reports: {
     subtitle: string
@@ -291,10 +440,12 @@ export interface TranslationDictionary {
     cost: string
     share: string
     paymentMethod: string
+    requestError: string
   }
   receiving: {
     modeReceive: string
     modeReturn: string
+    barcodeNotFound: string
     searchItemPlaceholder: string
     quickAddLabel: string
     itemsTableTitle: string
@@ -367,11 +518,108 @@ export interface TranslationDictionary {
     usernamePlaceholder: string
     emailPlaceholder: string
     phonePlaceholder: string
+    password: string
+    passwordPlaceholder: string
+    passwordEditPlaceholder: string
     locationLabel: string
     permissionsLabel: string
     cancel: string
     saveChanges: string
     createEmployee: string
+    saveError: string
+    requestError: string
+    deleteError: string
+    statusError: string
+  }
+  auditLogs: {
+    title: string
+    subtitle: string
+    adminOnlyBadge: string
+    searchPlaceholder: string
+    moduleLabel: string
+    allModules: string
+    actionLabel: string
+    allActions: string
+    employeeLabel: string
+    allEmployees: string
+    fromLabel: string
+    toLabel: string
+    search: string
+    clearFilters: string
+    refresh: string
+    colTimestamp: string
+    colEmployee: string
+    colAction: string
+    colModule: string
+    colSummary: string
+    colIp: string
+    systemActor: string
+    unknownIp: string
+    emptyTitle: string
+    emptyDesc: string
+    forbiddenTitle: string
+    forbiddenDesc: string
+    requestError: string
+    totalEvents: string
+    pageOf: string
+    prev: string
+    next: string
+    detailTitle: string
+    detailSubtitle: string
+    detailLoading: string
+    requestIdLabel: string
+    copyRequestId: string
+    copied: string
+    entityIdLabel: string
+    ipAddressLabel: string
+    userAgentLabel: string
+    timestampLabel: string
+    actorLabel: string
+    changesTitle: string
+    fieldCol: string
+    beforeCol: string
+    afterCol: string
+    noChangesRecorded: string
+    rawPayloadTitle: string
+    beforeSnapshot: string
+    afterSnapshot: string
+    emptyValue: string
+    modules: Record<string, string>
+    actions: Record<string, string>
+  }
+  rolesPage: {
+    title: string
+    breadcrumbParent: string
+    breadcrumbCurrent: string
+    tabPermissions: string
+    tabUserRoles: string
+    userRoleLabel: string
+    colModule: string
+    colCreate: string
+    colView: string
+    colEdit: string
+    colDelete: string
+    colRole: string
+    colUserCount: string
+    accountsSuffix: string
+    saveButton: string
+    savingButton: string
+    savedTitle: string
+    savedDesc: string
+    saveErrorTitle: string
+    loadErrorTitle: string
+    adminLockedNotice: string
+    forbiddenTitle: string
+    forbiddenDesc: string
+    roleNames: Record<string, string>
+    moduleNames: Record<string, string>
+  }
+  errorBoundary: {
+    title: string
+    description: string
+    reloadRegister: string
+    tryAgain: string
+    backToDashboard: string
   }
 }
 

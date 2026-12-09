@@ -20,6 +20,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { supplierService } from "@/src/shared/apis/services/supplier.service"
+import type { SupplierApiRecord } from "@/src/shared/apis/services/supplier.service"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,13 +52,28 @@ import {
   type SupplierFormValues,
 } from "@/src/shared/features/suppliers/components/supplier-form-dialog"
 import {
-  INITIAL_SUPPLIERS,
   SUPPLIER_LOCATIONS,
   type Supplier,
 } from "@/src/shared/features/suppliers/data/supplier-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
 const PAGE_SIZE = 8
+
+function mapSupplierRecord(record: SupplierApiRecord): Supplier {
+  const parsedBalance = Number(record.balance ?? 0)
+  return {
+    id: record.id,
+    personId: record.personId,
+    companyName: record.companyName,
+    contactName: record.contactName ?? "",
+    email: record.email ?? "",
+    phoneNumber: record.phoneNumber ?? "",
+    accountNumber: record.accountNumber ?? "",
+    location: record.location,
+    address: record.address ?? "",
+    balance: Number.isNaN(parsedBalance) ? 0 : parsedBalance,
+  }
+}
 
 interface VisibleColumns {
   personId: boolean
@@ -70,8 +87,11 @@ interface VisibleColumns {
 export function SupplierView() {
   const { t } = useAppSettings()
 
-  const [suppliers, setSuppliers] =
-    React.useState<Supplier[]>(INITIAL_SUPPLIERS)
+  const [suppliers, setSuppliers] = React.useState<Supplier[]>([])
+  const [supplierTotal, setSupplierTotal] = React.useState(0)
+  const [totalPages, setTotalPages] = React.useState(1)
+  const [refreshKey, setRefreshKey] = React.useState(0)
+  const [hasRequestError, setHasRequestError] = React.useState(false)
   const [searchInput, setSearchInput] = React.useState("")
   const [appliedSearch, setAppliedSearch] = React.useState("")
   const [locationFilter, setLocationFilter] = React.useState<string>("all")
@@ -90,34 +110,44 @@ export function SupplierView() {
   const [editingSupplier, setEditingSupplier] =
     React.useState<Supplier | null>(null)
 
-  const filteredSuppliers = React.useMemo(() => {
-    const query = appliedSearch.trim().toLowerCase()
-    return suppliers.filter((supplier) => {
-      const matchesLocation =
-        locationFilter === "all" || supplier.location === locationFilter
-      if (!matchesLocation) return false
-      if (!query) return true
-      return (
-        supplier.companyName.toLowerCase().includes(query) ||
-        supplier.contactName.toLowerCase().includes(query) ||
-        supplier.email.toLowerCase().includes(query) ||
-        supplier.phoneNumber.toLowerCase().includes(query) ||
-        supplier.accountNumber.toLowerCase().includes(query) ||
-        String(supplier.personId).includes(query)
-      )
-    })
-  }, [suppliers, appliedSearch, locationFilter])
+  React.useEffect(() => {
+    let isCurrentRequest = true
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredSuppliers.length / PAGE_SIZE)
-  )
+    const fetchSuppliers = async () => {
+      try {
+        const response = await supplierService.getSuppliers({
+          search: appliedSearch.trim() || undefined,
+          location: locationFilter === "all" ? undefined : locationFilter,
+          page: currentPage,
+          limit: PAGE_SIZE,
+        })
+
+        if (isCurrentRequest) {
+          setSuppliers(response.data.map(mapSupplierRecord))
+          setSupplierTotal(response.meta.total)
+          const nextTotalPages = Math.max(1, response.meta.totalPages)
+          setTotalPages(nextTotalPages)
+          setHasRequestError(false)
+          if (currentPage > nextTotalPages) {
+            setCurrentPage(nextTotalPages)
+          }
+        }
+      } catch (error) {
+        if (isCurrentRequest) {
+          console.error("Error fetching suppliers:", error)
+          setHasRequestError(true)
+        }
+      }
+    }
+
+    void fetchSuppliers()
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [appliedSearch, currentPage, locationFilter, refreshKey])
+
   const safePage = Math.min(currentPage, totalPages)
-
-  const paginatedSuppliers = React.useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE
-    return filteredSuppliers.slice(start, start + PAGE_SIZE)
-  }, [filteredSuppliers, safePage])
 
   const pageNumbers = React.useMemo(
     () => Array.from({ length: totalPages }, (_, index) => index + 1),
@@ -125,8 +155,8 @@ export function SupplierView() {
   )
 
   const allOnPageSelected =
-    paginatedSuppliers.length > 0 &&
-    paginatedSuppliers.every((supplier) => selectedIds.includes(supplier.id))
+    suppliers.length > 0 &&
+    suppliers.every((supplier) => selectedIds.includes(supplier.id))
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -136,10 +166,10 @@ export function SupplierView() {
 
   const handleToggleAllOnPage = (checked: boolean) => {
     if (checked) {
-      const pageIds = paginatedSuppliers.map((s) => s.id)
+      const pageIds = suppliers.map((s) => s.id)
       setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])))
     } else {
-      const pageIdSet = new Set(paginatedSuppliers.map((s) => s.id))
+      const pageIdSet = new Set(suppliers.map((s) => s.id))
       setSelectedIds((prev) => prev.filter((id) => !pageIdSet.has(id)))
     }
   }
@@ -160,69 +190,89 @@ export function SupplierView() {
     setDialogOpen(true)
   }
 
-  const handleSaveSupplier = (values: SupplierFormValues) => {
+  const handleSaveSupplier = async (values: SupplierFormValues) => {
     if (editingSupplier) {
-      setSuppliers((prev) =>
-        prev.map((s) =>
-          s.id === editingSupplier.id ? { ...s, ...values } : s
-        )
-      )
+      await supplierService.updateSupplier(editingSupplier.id, values)
     } else {
-      const maxPersonId = suppliers.reduce(
-        (max, s) => (s.personId > max ? s.personId : max),
-        210
-      )
-      const nextPersonId = maxPersonId + 1
-      const newSupplier: Supplier = {
-        id: `sup-${nextPersonId}`,
-        personId: nextPersonId,
-        ...values,
-      }
-      setSuppliers((prev) => [newSupplier, ...prev])
+      await supplierService.createSupplier(values)
       setCurrentPage(1)
+    }
+    setHasRequestError(false)
+    setRefreshKey((prev) => prev + 1)
+  }
+
+  const handleDeleteSupplier = async (id: string) => {
+    try {
+      await supplierService.deleteSupplier(id)
+      setSelectedIds((prev) => prev.filter((item) => item !== id))
+      setHasRequestError(false)
+      setRefreshKey((prev) => prev + 1)
+    } catch (error) {
+      console.error("Error deleting supplier:", error)
+      setHasRequestError(true)
     }
   }
 
-  const handleDeleteSupplier = (id: string) => {
-    setSuppliers((prev) => prev.filter((s) => s.id !== id))
-    setSelectedIds((prev) => prev.filter((item) => item !== id))
+  const handleDeleteSelected = async () => {
+    if (selectedIds.length === 0) return
+
+    try {
+      await supplierService.bulkDeleteSuppliers(selectedIds)
+      setSelectedIds([])
+      setHasRequestError(false)
+      setRefreshKey((prev) => prev + 1)
+    } catch (error) {
+      console.error("Error deleting selected suppliers:", error)
+      setHasRequestError(true)
+    }
   }
 
-  const handleDeleteSelected = () => {
-    const selectedSet = new Set(selectedIds)
-    setSuppliers((prev) => prev.filter((s) => !selectedSet.has(s.id)))
-    setSelectedIds([])
-  }
+  const handleExportCsv = async () => {
+    try {
+      const exportSuppliers: Supplier[] = []
+      for (let page = 1; page <= totalPages; page += 1) {
+        const response = await supplierService.getSuppliers({
+          search: appliedSearch.trim() || undefined,
+          location: locationFilter === "all" ? undefined : locationFilter,
+          page,
+          limit: PAGE_SIZE,
+        })
+        exportSuppliers.push(...response.data.map(mapSupplierRecord))
+      }
 
-  const handleExportCsv = () => {
-    const header = [
-      "Person ID",
-      "Company Name",
-      "Contact Name",
-      "Email",
-      "Phone Number",
-      "Account #",
-      "Location",
-      "Balance",
-    ]
-    const rows = filteredSuppliers.map((s) => [
-      String(s.personId),
-      `"${s.companyName.replace(/"/g, '""')}"`,
-      `"${s.contactName.replace(/"/g, '""')}"`,
-      `"${s.email.replace(/"/g, '""')}"`,
-      `"${s.phoneNumber.replace(/"/g, '""')}"`,
-      `"${s.accountNumber.replace(/"/g, '""')}"`,
-      `"${s.location.replace(/"/g, '""')}"`,
-      s.balance.toFixed(2),
-    ])
-    const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n")
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement("a")
-    link.href = url
-    link.download = "suppliers.csv"
-    link.click()
-    URL.revokeObjectURL(url)
+      const header = [
+        "Person ID",
+        "Company Name",
+        "Contact Name",
+        "Email",
+        "Phone Number",
+        "Account #",
+        "Location",
+        "Balance",
+      ]
+      const rows = exportSuppliers.map((s) => [
+        String(s.personId),
+        `"${s.companyName.replace(/"/g, '""')}"`,
+        `"${s.contactName.replace(/"/g, '""')}"`,
+        `"${s.email.replace(/"/g, '""')}"`,
+        `"${s.phoneNumber.replace(/"/g, '""')}"`,
+        `"${s.accountNumber.replace(/"/g, '""')}"`,
+        `"${s.location.replace(/"/g, '""')}"`,
+        s.balance.toFixed(2),
+      ])
+      const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n")
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = "suppliers.csv"
+      link.click()
+      URL.revokeObjectURL(url)
+      setHasRequestError(false)
+    } catch (error) {
+      console.error("Error exporting suppliers:", error)
+      setHasRequestError(true)
+    }
   }
 
   const toggleColumn = (key: keyof VisibleColumns) => {
@@ -335,6 +385,12 @@ export function SupplierView() {
         </div>
       </div>
 
+      {hasRequestError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t.suppliers.requestError}
+        </p>
+      )}
+
       {/* Bulk Selection Bar */}
       {selectedIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-4 py-2.5 text-sm">
@@ -369,7 +425,7 @@ export function SupplierView() {
               {t.nav.suppliers}
             </h2>
             <Badge className="h-5.5 rounded-full bg-blue-600 px-2.5 text-xs font-semibold text-white tabular-nums">
-              {filteredSuppliers.length}
+              {supplierTotal}
             </Badge>
           </div>
 
@@ -458,7 +514,7 @@ export function SupplierView() {
         </CardHeader>
 
         <CardContent className="p-0">
-          {paginatedSuppliers.length === 0 ? (
+          {suppliers.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-14 text-center">
               <div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                 <Truck className="size-5" />
@@ -532,7 +588,7 @@ export function SupplierView() {
               </TableHeader>
 
               <TableBody>
-                {paginatedSuppliers.map((supplier) => {
+                {suppliers.map((supplier) => {
                   const isSelected = selectedIds.includes(supplier.id)
                   return (
                     <TableRow

@@ -47,11 +47,19 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
-  DETAILED_SALES_ROWS,
-  PAYMENT_SUMMARY_ROWS,
-  REPORT_RANGE_DATA,
-  SUMMARY_ITEMS_ROWS,
-  type ReportRange,
+  reportService,
+  type ReportItemRowApi,
+  type ReportOverviewResponse,
+  type ReportPaymentRowApi,
+  type ReportSaleRowApi,
+  type ReportSalesResponse,
+} from "@/src/shared/apis/services/report.service"
+import type {
+  DetailedSaleRow,
+  PaymentSummaryRow,
+  RangeMetrics,
+  ReportRange,
+  SummaryItemRow,
 } from "@/src/shared/features/reports/data/report-data"
 import {
   formatKhr,
@@ -62,19 +70,155 @@ import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
 type ReportTab = "sales" | "items" | "payments"
 
+interface ReportOverviewState extends RangeMetrics {
+  avgOrderValue?: number
+  profitMargin?: number
+}
+
+const EMPTY_METRICS: ReportOverviewState = {
+  grossSales: 0,
+  netProfit: 0,
+  transactions: 0,
+  chart: [],
+}
+
+function toNumber(value: number | string | undefined | null): number {
+  if (typeof value === "number") return Number.isNaN(value) ? 0 : value
+  if (typeof value === "string") {
+    const parsed = Number(value)
+    return Number.isNaN(parsed) ? 0 : parsed
+  }
+  return 0
+}
+
+function mapOverviewResponse(
+  response: ReportOverviewResponse,
+): ReportOverviewState {
+  return {
+    grossSales: toNumber(response.grossSales),
+    netProfit: toNumber(response.netProfit),
+    transactions: toNumber(response.transactions),
+    avgOrderValue:
+      response.avgOrderValue !== undefined
+        ? toNumber(response.avgOrderValue)
+        : undefined,
+    profitMargin:
+      response.profitMargin !== undefined
+        ? toNumber(response.profitMargin)
+        : undefined,
+    chart: Array.isArray(response.chart)
+      ? response.chart.map((point) => ({
+          label: point.label,
+          revenue: toNumber(point.revenue),
+          profit: toNumber(point.profit),
+        }))
+      : [],
+  }
+}
+
+function mapDetailedSalesRows(
+  response: ReportSalesResponse | ReportSaleRowApi[],
+): DetailedSaleRow[] {
+  const rows = Array.isArray(response) ? response : response.data ?? []
+  return rows.map((row, index) => ({
+    id: row.id ?? `${row.invoiceNo}-${index}`,
+    invoiceNo: row.invoiceNo,
+    dateTime: row.dateTime,
+    customer: row.customer ?? "",
+    itemsCount: toNumber(row.itemsCount),
+    paymentMethod: row.paymentMethod,
+    total: toNumber(row.total),
+    profit: toNumber(row.profit),
+    status: row.status,
+  }))
+}
+
+function mapSummaryItemRows(
+  response: ReportItemRowApi[] | { data: ReportItemRowApi[] },
+): SummaryItemRow[] {
+  const rows = Array.isArray(response) ? response : response.data ?? []
+  return rows.map((row, index) => ({
+    id: row.id ?? row.itemId ?? `${row.name}-${index}`,
+    name: row.name,
+    category: row.category ?? "",
+    qtySold: toNumber(row.qtySold),
+    revenue: toNumber(row.revenue),
+    cost: toNumber(row.cost),
+    profit: toNumber(row.profit),
+  }))
+}
+
+function mapPaymentSummaryRows(
+  response: ReportPaymentRowApi[] | { data: ReportPaymentRowApi[] },
+): PaymentSummaryRow[] {
+  const rows = Array.isArray(response) ? response : response.data ?? []
+  return rows.map((row) => ({
+    method: row.method ?? row.paymentMethod ?? "cash",
+    transactions: toNumber(row.transactions),
+    total: toNumber(row.total),
+    share: toNumber(row.share),
+  }))
+}
+
 export function ReportView() {
   const { t } = useAppSettings()
 
   const [range, setRange] = React.useState<ReportRange>("week")
   const [activeTab, setActiveTab] = React.useState<ReportTab>("sales")
+  const [metrics, setMetrics] =
+    React.useState<ReportOverviewState>(EMPTY_METRICS)
+  const [detailedSales, setDetailedSales] = React.useState<DetailedSaleRow[]>(
+    []
+  )
+  const [summaryItems, setSummaryItems] = React.useState<SummaryItemRow[]>([])
+  const [paymentSummary, setPaymentSummary] = React.useState<
+    PaymentSummaryRow[]
+  >([])
+  const [hasRequestError, setHasRequestError] = React.useState(false)
 
-  const metrics = REPORT_RANGE_DATA[range]
+  React.useEffect(() => {
+    let isCurrentRequest = true
+
+    const fetchReports = async () => {
+      try {
+        const [overviewRes, salesRes, itemsRes, paymentsRes] =
+          await Promise.all([
+            reportService.getSalesProfitOverview({ range }),
+            reportService.getDetailedSales({ range, page: 1, limit: 20 }),
+            reportService.getItemPerformance({ range }),
+            reportService.getPaymentBreakdown({ range }),
+          ])
+
+        if (isCurrentRequest) {
+          setMetrics(mapOverviewResponse(overviewRes))
+          setDetailedSales(mapDetailedSalesRows(salesRes))
+          setSummaryItems(mapSummaryItemRows(itemsRes))
+          setPaymentSummary(mapPaymentSummaryRows(paymentsRes))
+          setHasRequestError(false)
+        }
+      } catch (error) {
+        if (isCurrentRequest) {
+          console.error("Error fetching report data:", error)
+          setHasRequestError(true)
+        }
+      }
+    }
+
+    void fetchReports()
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [range])
+
   const avgOrder =
-    metrics.transactions > 0 ? metrics.grossSales / metrics.transactions : 0
+    metrics.avgOrderValue ??
+    (metrics.transactions > 0 ? metrics.grossSales / metrics.transactions : 0)
   const profitMargin =
-    metrics.grossSales > 0
+    metrics.profitMargin ??
+    (metrics.grossSales > 0
       ? (metrics.netProfit / metrics.grossSales) * 100
-      : 0
+      : 0)
 
   const rangeLabels: Record<ReportRange, string> = {
     today: t.reports.rangeToday,
@@ -116,11 +260,11 @@ export function ReportView() {
       filename = "detailed-sales-report.csv"
       lines = [
         "Invoice,Date,Customer,Items,Payment,Total,Profit,Status",
-        ...DETAILED_SALES_ROWS.map((r) =>
+        ...detailedSales.map((r) =>
           [
             r.invoiceNo,
-            `"${r.dateTime}"`,
-            `"${r.customer}"`,
+            `"${r.dateTime.replace(/"/g, '""')}"`,
+            `"${r.customer.replace(/"/g, '""')}"`,
             r.itemsCount,
             r.paymentMethod,
             r.total.toFixed(2),
@@ -133,10 +277,10 @@ export function ReportView() {
       filename = "summary-items-report.csv"
       lines = [
         "Item,Category,Qty Sold,Revenue,Cost,Profit",
-        ...SUMMARY_ITEMS_ROWS.map((r) =>
+        ...summaryItems.map((r) =>
           [
-            `"${r.name}"`,
-            `"${r.category}"`,
+            `"${r.name.replace(/"/g, '""')}"`,
+            `"${r.category.replace(/"/g, '""')}"`,
             r.qtySold,
             r.revenue.toFixed(2),
             r.cost.toFixed(2),
@@ -148,7 +292,7 @@ export function ReportView() {
       filename = "payment-summary-report.csv"
       lines = [
         "Method,Transactions,Total,Share %",
-        ...PAYMENT_SUMMARY_ROWS.map((r) =>
+        ...paymentSummary.map((r) =>
           [r.method, r.transactions, r.total.toFixed(2), `${r.share}%`].join(",")
         ),
       ]
@@ -214,6 +358,12 @@ export function ReportView() {
           </Button>
         </div>
       </div>
+
+      {hasRequestError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t.reports.requestError}
+        </p>
+      )}
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -408,7 +558,7 @@ export function ReportView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {DETAILED_SALES_ROWS.map((row) => {
+                {detailedSales.map((row) => {
                   const PayIcon = paymentIcon(row.paymentMethod)
                   return (
                     <TableRow key={row.id} className="h-13">
@@ -486,7 +636,7 @@ export function ReportView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {SUMMARY_ITEMS_ROWS.map((row) => (
+                {summaryItems.map((row) => (
                   <TableRow key={row.id} className="h-13">
                     <TableCell className="pl-5 font-medium text-foreground">
                       {row.name}
@@ -537,7 +687,7 @@ export function ReportView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {PAYMENT_SUMMARY_ROWS.map((row) => {
+                {paymentSummary.map((row) => {
                   const Icon = paymentIcon(row.method)
                   return (
                     <TableRow key={row.method} className="h-14">

@@ -7,10 +7,13 @@ import {
   Gauge,
   IdCard,
   Package,
+  ScrollText,
+  ShieldCheck,
   ShoppingCart,
   Truck,
   Users,
 } from "lucide-react"
+import type { PermissionModule } from "@/src/shared/apis/services/role.service"
 
 export type NavSectionId =
   | "dashboard"
@@ -21,6 +24,8 @@ export type NavSectionId =
   | "receiving"
   | "sales"
   | "employees"
+  | "roles"
+  | "auditLogs"
 
 export interface NavItem {
   id: NavSectionId
@@ -29,6 +34,8 @@ export interface NavItem {
   description: string
   icon: LucideIcon
   badge?: string
+  adminOnly?: boolean
+  permissionModule?: PermissionModule
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -38,6 +45,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/dashboard",
     description: "Store overview, KPIs, and sales analytics",
     icon: Gauge,
+    permissionModule: "dashboard",
   },
   {
     id: "customers",
@@ -45,6 +53,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/customers",
     description: "Manage customer profiles, loyalty, and purchase history",
     icon: Users,
+    permissionModule: "customers",
   },
   {
     id: "items",
@@ -52,6 +61,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/items",
     description: "Manage products, pricing, categories, and stock levels",
     icon: Package,
+    permissionModule: "items",
   },
   {
     id: "suppliers",
@@ -59,6 +69,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/suppliers",
     description: "Manage vendor contacts and purchasing accounts",
     icon: Truck,
+    permissionModule: "suppliers",
   },
   {
     id: "reports",
@@ -66,6 +77,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/reports",
     description: "Detailed sales, inventory, and performance reports",
     icon: BarChart3,
+    permissionModule: "reports",
   },
   {
     id: "receiving",
@@ -73,6 +85,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/receiving",
     description: "Record incoming stock shipments and supplier deliveries",
     icon: CloudDownload,
+    permissionModule: "receiving",
   },
   {
     id: "sales",
@@ -80,6 +93,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/sales",
     description: "Point of sale register, checkout, and order history",
     icon: ShoppingCart,
+    permissionModule: "sales",
   },
   {
     id: "employees",
@@ -87,6 +101,25 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/employees",
     description: "Manage staff accounts, roles, and permissions",
     icon: IdCard,
+    permissionModule: "employees",
+  },
+  {
+    id: "roles",
+    label: "Permissions",
+    href: "/roles",
+    description: "Configure dynamic CRUD permissions for each user role",
+    icon: ShieldCheck,
+    adminOnly: true,
+    permissionModule: "roles",
+  },
+  {
+    id: "auditLogs",
+    label: "Audit Logs",
+    href: "/audit-logs",
+    description: "Review admin activity trail, edits, refunds, and logins",
+    icon: ScrollText,
+    adminOnly: true,
+    permissionModule: "audit_logs",
   },
 ]
 

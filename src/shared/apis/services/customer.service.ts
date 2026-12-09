@@ -14,6 +14,7 @@ export interface CustomerApiRecord {
   phoneNumber?: string | null
   address1?: string | null
   location: string
+  avatarUrl?: string | null
 }
 
 export interface CustomerInput {
@@ -21,6 +22,7 @@ export interface CustomerInput {
   phoneNumber?: string
   address1?: string
   location: string
+  avatarUrl?: string | null
 }
 
 export interface CustomerListResponse {

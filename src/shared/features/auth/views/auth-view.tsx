@@ -1,24 +1,20 @@
 "use client"
 
-import * as React from "react"
 import { Store } from "lucide-react"
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import LoginView from "@/src/shared/features/auth/views/login-view"
-import RegisterView from "@/src/shared/features/auth/views/register-view"
 
-type AuthMode = "login" | "register"
-
-interface AuthViewProps {
-  initialMode?: AuthMode
-}
-
-export function AuthView({ initialMode = "login" }: AuthViewProps) {
-  const [mode, setMode] = React.useState<AuthMode>(initialMode)
-
+export function AuthView() {
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-muted/30 px-4 py-10">
-      <div className="mb-6 flex items-center gap-3">
+    <div className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden bg-muted/30 px-4 py-10">
+      <img
+        src="/images/sidebar-flower.png"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 z-0 w-48 select-none opacity-45 sm:w-64 md:w-72 dark:opacity-25"
+      />
+
+      <div className="relative z-10 mb-6 flex items-center gap-3">
         <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-sky-600 text-white shadow-sm ring-1 ring-blue-500/20">
           <Store className="size-5" />
         </div>
@@ -30,24 +26,9 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
         </div>
       </div>
 
-      <Tabs
-        value={mode}
-        onValueChange={(value) => setMode(value as AuthMode)}
-        className="w-full max-w-md gap-4"
-      >
-        <TabsList className="grid h-9 w-full grid-cols-2">
-          <TabsTrigger value="login">Sign In</TabsTrigger>
-          <TabsTrigger value="register">Register</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="login">
-          <LoginView onSwitchToRegister={() => setMode("register")} />
-        </TabsContent>
-
-        <TabsContent value="register">
-          <RegisterView onSwitchToLogin={() => setMode("login")} />
-        </TabsContent>
-      </Tabs>
+      <div className="relative z-10 w-full max-w-md">
+        <LoginView />
+      </div>
     </div>
   )
 }

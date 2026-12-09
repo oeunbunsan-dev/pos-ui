@@ -41,7 +41,7 @@ interface SupplierFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   editingSupplier: Supplier | null
-  onSubmit: (values: SupplierFormValues) => void
+  onSubmit: (values: SupplierFormValues) => Promise<void>
 }
 
 export function SupplierFormDialog({
@@ -72,23 +72,41 @@ export function SupplierFormDialog({
   const [balance, setBalance] = React.useState(
     editingSupplier ? String(editingSupplier.balance) : "0"
   )
+  const [submitError, setSubmitError] = React.useState("")
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!companyName.trim()) return
+    if (!companyName.trim() || isSubmitting) return
 
     const parsedBalance = Number.parseFloat(balance)
-    onSubmit({
-      companyName: companyName.trim(),
-      contactName: contactName.trim(),
-      email: email.trim(),
-      phoneNumber: phoneNumber.trim(),
-      accountNumber: accountNumber.trim(),
-      location,
-      address: address.trim(),
-      balance: Number.isNaN(parsedBalance) ? 0 : parsedBalance,
-    })
-    onOpenChange(false)
+    setSubmitError("")
+    setIsSubmitting(true)
+    try {
+      await onSubmit({
+        companyName: companyName.trim(),
+        contactName: contactName.trim(),
+        email: email.trim(),
+        phoneNumber: phoneNumber.trim(),
+        accountNumber: accountNumber.trim(),
+        location,
+        address: address.trim(),
+        balance: Number.isNaN(parsedBalance) ? 0 : parsedBalance,
+      })
+      onOpenChange(false)
+    } catch (error) {
+      console.error("Error saving supplier:", error)
+      const message =
+        typeof error === "object" &&
+        error !== null &&
+        "message" in error &&
+        typeof error.message === "string"
+          ? error.message
+          : t.suppliers.saveError
+      setSubmitError(message)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -217,16 +235,24 @@ export function SupplierFormDialog({
             />
           </div>
 
+          {submitError && (
+            <p role="alert" className="text-sm text-destructive">
+              {submitError}
+            </p>
+          )}
+
           <DialogFooter className="pt-2">
             <Button
               type="button"
               variant="outline"
+              disabled={isSubmitting}
               onClick={() => onOpenChange(false)}
             >
               {t.suppliers.cancel}
             </Button>
             <Button
               type="submit"
+              disabled={isSubmitting}
               className="bg-blue-600 text-white hover:bg-blue-700"
             >
               {editingSupplier

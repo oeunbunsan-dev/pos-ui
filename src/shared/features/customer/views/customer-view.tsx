@@ -16,13 +16,14 @@ import {
   Users,
 } from "lucide-react"
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { customerService } from "@/src/shared/apis/services/customer.service"
 import type { CustomerApiRecord } from "@/src/shared/apis/services/customer.service"
+import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,6 +69,7 @@ function mapCustomerRecord(record: CustomerApiRecord): Customer {
     phoneNumber: record.phoneNumber ?? "",
     address1: record.address1 ?? "",
     location: record.location,
+    avatarUrl: record.avatarUrl ?? null,
   }
 }
 
@@ -639,6 +641,13 @@ export function CustomerView() {
                         <TableCell className="pr-5 text-right">
                           <div className="flex justify-end">
                             <Avatar className="size-9 ring-1 ring-border">
+                              {resolveImageUrl(customer.avatarUrl) && (
+                                <AvatarImage
+                                  src={resolveImageUrl(customer.avatarUrl)}
+                                  alt={customer.name}
+                                  className="object-cover"
+                                />
+                              )}
                               <AvatarFallback className="bg-muted text-muted-foreground">
                                 <User className="size-4.5" />
                               </AvatarFallback>

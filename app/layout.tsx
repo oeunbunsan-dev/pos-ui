@@ -6,6 +6,7 @@ import {
   Kantumruy_Pro,
   Koulen,
 } from "next/font/google";
+import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { GlobalLoading } from "@/src/shared/components/customs/loading/global-loading";
 import { AppSettingsProvider } from "@/src/shared/providers/app-settings-provider";
@@ -55,7 +56,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <AppSettingsProvider>
-          <TooltipProvider>{children}</TooltipProvider>
+          <Toaster>
+            <TooltipProvider>{children}</TooltipProvider>
+          </Toaster>
           <GlobalLoading />
         </AppSettingsProvider>
       </body>

@@ -1,6 +1,20 @@
 "use client"
 
-import { Check, Globe, RotateCcw, Sparkles, Type } from "lucide-react"
+import {
+  ALargeSmall,
+  Check,
+  Globe,
+  Minus,
+  Monitor,
+  Moon,
+  Paintbrush,
+  Palette,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Sun,
+  Type,
+} from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -11,7 +25,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
+import { Slider } from "@/components/ui/slider"
+import { Switch } from "@/components/ui/switch"
 import {
   ENGLISH_FONT_VARS,
   KHMER_FONT_VARS,
@@ -21,25 +38,84 @@ import {
 } from "@/src/shared/i18n/translations"
 import {
   DEFAULT_STORE_SETTINGS,
+  FONT_SIZE_BOUNDS,
   useAppSettings,
+  type RadiusPreset,
+  type ThemeMode,
 } from "@/src/shared/providers/app-settings-provider"
+
+const SIDEBAR_BG_PRESETS = [
+  { name: "Midnight Slate", color: "#121826", isDefault: true },
+  { name: "Deep Navy", color: "#0f172a" },
+  { name: "Royal Indigo", color: "#1e1b4b" },
+  { name: "Forest Emerald", color: "#062c24" },
+  { name: "Warm Espresso", color: "#231915" },
+  { name: "Charcoal Noir", color: "#18181b" },
+  { name: "Deep Burgundy", color: "#2d111a" },
+  { name: "Ocean Teal", color: "#0c2832" },
+] as const
+
+const SIDEBAR_ACCENT_PRESETS = [
+  { name: "Blue", color: "#2563eb", isDefault: true },
+  { name: "Indigo", color: "#4f46e5" },
+  { name: "Emerald", color: "#059669" },
+  { name: "Amber", color: "#d97706" },
+  { name: "Rose", color: "#e11d48" },
+  { name: "Violet", color: "#7c3aed" },
+] as const
+
+function extractSliderNumber(value: number | readonly number[]): number {
+  return Array.isArray(value) ? (value[0] ?? 0) : (value as number)
+}
 
 export function StoreSettingsView() {
   const {
     locale,
     khmerFont,
     englishFont,
+    theme,
+    sidebarBgColor,
+    sidebarAccentColor,
+    showSidebarFlower,
+    sidebarFlowerOpacity,
+    minFontSize,
+    fontSize,
+    maxFontSize,
+    borderRadius,
     t,
     setLocale,
     setKhmerFont,
     setEnglishFont,
+    setTheme,
+    setSidebarBgColor,
+    setSidebarAccentColor,
+    setShowSidebarFlower,
+    setSidebarFlowerOpacity,
+    setMinFontSize,
+    setFontSize,
+    setMaxFontSize,
+    setBorderRadius,
     resetSettings,
   } = useAppSettings()
 
   const isDefault =
     locale === DEFAULT_STORE_SETTINGS.locale &&
     khmerFont === DEFAULT_STORE_SETTINGS.khmerFont &&
-    englishFont === DEFAULT_STORE_SETTINGS.englishFont
+    englishFont === DEFAULT_STORE_SETTINGS.englishFont &&
+    theme === DEFAULT_STORE_SETTINGS.theme &&
+    sidebarBgColor === DEFAULT_STORE_SETTINGS.sidebarBgColor &&
+    sidebarAccentColor === DEFAULT_STORE_SETTINGS.sidebarAccentColor &&
+    showSidebarFlower === DEFAULT_STORE_SETTINGS.showSidebarFlower &&
+    sidebarFlowerOpacity === DEFAULT_STORE_SETTINGS.sidebarFlowerOpacity &&
+    minFontSize === DEFAULT_STORE_SETTINGS.minFontSize &&
+    fontSize === DEFAULT_STORE_SETTINGS.fontSize &&
+    maxFontSize === DEFAULT_STORE_SETTINGS.maxFontSize &&
+    borderRadius === DEFAULT_STORE_SETTINGS.borderRadius
+
+  const effectiveFontSize = Math.min(
+    maxFontSize,
+    Math.max(minFontSize, fontSize)
+  )
 
   const languageOptions: {
     id: Locale
@@ -107,6 +183,46 @@ export function StoreSettingsView() {
     },
   ]
 
+  const themeOptions: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
+    { id: "light", label: t.settings.appearance.themeLight, icon: Sun },
+    { id: "dark", label: t.settings.appearance.themeDark, icon: Moon },
+    { id: "system", label: t.settings.appearance.themeSystem, icon: Monitor },
+  ]
+
+  const radiusOptions: {
+    id: RadiusPreset
+    label: string
+    previewClass: string
+  }[] = [
+    {
+      id: "sharp",
+      label: t.settings.appearance.radiusSharp,
+      previewClass: "rounded-[4px]",
+    },
+    {
+      id: "default",
+      label: t.settings.appearance.radiusDefault,
+      previewClass: "rounded-[8px]",
+    },
+    {
+      id: "soft",
+      label: t.settings.appearance.radiusSoft,
+      previewClass: "rounded-[12px]",
+    },
+    {
+      id: "rounded",
+      label: t.settings.appearance.radiusRounded,
+      previewClass: "rounded-[16px]",
+    },
+  ]
+
+  const fontSizePresets = [
+    { label: t.settings.appearance.sizePresets.compact, size: 14 },
+    { label: t.settings.appearance.sizePresets.normal, size: 16 },
+    { label: t.settings.appearance.sizePresets.large, size: 18 },
+    { label: t.settings.appearance.sizePresets.extraLarge, size: 20 },
+  ]
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -135,6 +251,429 @@ export function StoreSettingsView() {
             {t.common.resetDefaults}
           </Button>
         </div>
+      </div>
+
+      {/* Sidebar Customization Card */}
+      <Card className="shadow-xs">
+        <CardHeader>
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 ring-1 ring-indigo-500/15 dark:text-indigo-400">
+              <Palette className="size-4.5" />
+            </div>
+            <div>
+              <CardTitle className="text-base">
+                {t.settings.appearance.sidebarCardTitle}
+              </CardTitle>
+              <CardDescription>
+                {t.settings.appearance.sidebarCardDesc}
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Sidebar Background Color */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label className="text-sm font-medium text-foreground">
+                  {t.settings.appearance.sidebarBgLabel}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t.settings.appearance.sidebarBgDesc}
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/50">
+                <input
+                  type="color"
+                  value={sidebarBgColor}
+                  onChange={(e) => setSidebarBgColor(e.target.value)}
+                  className="size-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                  aria-label={t.settings.appearance.customColorLabel}
+                />
+                <span>{t.settings.appearance.customColorLabel}</span>
+                <span className="font-mono text-muted-foreground uppercase">
+                  {sidebarBgColor}
+                </span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {SIDEBAR_BG_PRESETS.map((preset) => {
+                const selected =
+                  sidebarBgColor.toLowerCase() === preset.color.toLowerCase()
+                return (
+                  <button
+                    key={preset.color}
+                    type="button"
+                    onClick={() => setSidebarBgColor(preset.color)}
+                    className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all ${
+                      selected
+                        ? "border-blue-600 bg-blue-500/5 ring-2 ring-blue-600/20"
+                        : "border-border bg-background hover:border-foreground/20 hover:bg-muted/40"
+                    }`}
+                  >
+                    <span
+                      className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-black/15 shadow-xs"
+                      style={{ backgroundColor: preset.color }}
+                    >
+                      {selected && <Check className="size-3.5 text-white" />}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-foreground">
+                        {preset.name}
+                      </p>
+                      <p className="font-mono text-[10px] text-muted-foreground uppercase">
+                        {preset.color}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* Sidebar Accent Color & Flower Ornament */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Active Menu Highlight */}
+            <div className="space-y-3">
+              <div>
+                <Label className="text-sm font-medium text-foreground">
+                  {t.settings.appearance.sidebarAccentLabel}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t.settings.appearance.sidebarAccentDesc}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {SIDEBAR_ACCENT_PRESETS.map((preset) => {
+                  const selected =
+                    sidebarAccentColor.toLowerCase() ===
+                    preset.color.toLowerCase()
+                  return (
+                    <button
+                      key={preset.color}
+                      type="button"
+                      onClick={() => setSidebarAccentColor(preset.color)}
+                      title={preset.name}
+                      className={`flex size-9 items-center justify-center rounded-full border-2 transition-transform hover:scale-105 ${
+                        selected
+                          ? "border-foreground ring-2 ring-foreground/20"
+                          : "border-transparent"
+                      }`}
+                      style={{ backgroundColor: preset.color }}
+                    >
+                      {selected && <Check className="size-4 text-white" />}
+                    </button>
+                  )
+                })}
+                <label className="ml-1 flex cursor-pointer items-center gap-1.5 rounded-full border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted/50">
+                  <input
+                    type="color"
+                    value={sidebarAccentColor}
+                    onChange={(e) => setSidebarAccentColor(e.target.value)}
+                    className="size-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                    aria-label={t.settings.appearance.customColorLabel}
+                  />
+                  <span className="font-mono text-[11px] uppercase">
+                    {sidebarAccentColor}
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {/* Flower Ornament Toggle + Opacity */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <Label
+                    htmlFor="sidebar-flower-toggle"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    {t.settings.appearance.sidebarFlowerLabel}
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    {t.settings.appearance.sidebarFlowerDesc}
+                  </p>
+                </div>
+                <Switch
+                  id="sidebar-flower-toggle"
+                  checked={showSidebarFlower}
+                  onCheckedChange={setShowSidebarFlower}
+                />
+              </div>
+
+              {showSidebarFlower && (
+                <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-muted-foreground">
+                      {t.settings.appearance.flowerOpacityLabel}
+                    </span>
+                    <span className="font-mono font-semibold text-foreground tabular-nums">
+                      {sidebarFlowerOpacity}%
+                    </span>
+                  </div>
+                  <Slider
+                    min={0}
+                    max={60}
+                    step={5}
+                    value={[sidebarFlowerOpacity]}
+                    onValueChange={(value) =>
+                      setSidebarFlowerOpacity(extractSliderNumber(value))
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Font Size & Theme Grid */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Font Size & Scale Card */}
+        <Card className="shadow-xs">
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 ring-1 ring-sky-500/15 dark:text-sky-400">
+                  <ALargeSmall className="size-4.5" />
+                </div>
+                <div>
+                  <CardTitle className="text-base">
+                    {t.settings.appearance.fontSizeCardTitle}
+                  </CardTitle>
+                  <CardDescription>
+                    {t.settings.appearance.fontSizeCardDesc}
+                  </CardDescription>
+                </div>
+              </div>
+              <Badge variant="outline" className="shrink-0 font-mono text-xs tabular-nums">
+                {effectiveFontSize}px
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {/* Quick Size Presets */}
+            <div className="grid grid-cols-4 gap-2">
+              {fontSizePresets.map((preset) => {
+                const active = effectiveFontSize === preset.size
+                const disabled =
+                  preset.size < minFontSize || preset.size > maxFontSize
+                return (
+                  <button
+                    key={preset.size}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setFontSize(preset.size)}
+                    className={`rounded-lg border px-2 py-2 text-center text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
+                      active
+                        ? "border-blue-600 bg-blue-500/10 text-blue-700 ring-1 ring-blue-600/20 dark:text-blue-300"
+                        : "border-border bg-background text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    <div>{preset.label}</div>
+                    <div className="font-mono text-[10px] text-muted-foreground">
+                      {preset.size}px
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Base Font Size Slider */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label className="text-sm font-medium text-foreground">
+                  {t.settings.appearance.baseFontSizeLabel}
+                </Label>
+                <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                  {effectiveFontSize}px
+                </span>
+              </div>
+              <Slider
+                min={minFontSize}
+                max={maxFontSize}
+                step={1}
+                value={[effectiveFontSize]}
+                onValueChange={(value) =>
+                  setFontSize(extractSliderNumber(value))
+                }
+              />
+            </div>
+
+            {/* Min and Max Font Size Controls */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t.settings.appearance.minFontSizeLabel}
+                  </span>
+                  <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                    {minFontSize}px
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-xs"
+                    disabled={minFontSize <= FONT_SIZE_BOUNDS.minLimit}
+                    onClick={() => setMinFontSize(minFontSize - 1)}
+                    aria-label="Decrease min font size"
+                  >
+                    <Minus className="size-3" />
+                  </Button>
+                  <Slider
+                    min={FONT_SIZE_BOUNDS.minLimit}
+                    max={Math.min(maxFontSize, FONT_SIZE_BOUNDS.maxLimit - 2)}
+                    step={1}
+                    value={[minFontSize]}
+                    onValueChange={(value) =>
+                      setMinFontSize(extractSliderNumber(value))
+                    }
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-xs"
+                    disabled={minFontSize >= maxFontSize}
+                    onClick={() => setMinFontSize(minFontSize + 1)}
+                    aria-label="Increase min font size"
+                  >
+                    <Plus className="size-3" />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t.settings.appearance.maxFontSizeLabel}
+                  </span>
+                  <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                    {maxFontSize}px
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-xs"
+                    disabled={maxFontSize <= minFontSize}
+                    onClick={() => setMaxFontSize(maxFontSize - 1)}
+                    aria-label="Decrease max font size"
+                  >
+                    <Minus className="size-3" />
+                  </Button>
+                  <Slider
+                    min={Math.max(minFontSize, FONT_SIZE_BOUNDS.minLimit + 2)}
+                    max={FONT_SIZE_BOUNDS.maxLimit}
+                    step={1}
+                    value={[maxFontSize]}
+                    onValueChange={(value) =>
+                      setMaxFontSize(extractSliderNumber(value))
+                    }
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-xs"
+                    disabled={maxFontSize >= FONT_SIZE_BOUNDS.maxLimit}
+                    onClick={() => setMaxFontSize(maxFontSize + 1)}
+                    aria-label="Increase max font size"
+                  >
+                    <Plus className="size-3" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Theme & Interface Style Card */}
+        <Card className="shadow-xs">
+          <CardHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 ring-1 ring-rose-500/15 dark:text-rose-400">
+                <Paintbrush className="size-4.5" />
+              </div>
+              <div>
+                <CardTitle className="text-base">
+                  {t.settings.appearance.displayCardTitle}
+                </CardTitle>
+                <CardDescription>
+                  {t.settings.appearance.displayCardDesc}
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {/* Color Theme Mode */}
+            <div className="space-y-2.5">
+              <Label className="text-sm font-medium text-foreground">
+                {t.settings.appearance.themeModeLabel}
+              </Label>
+              <div className="grid grid-cols-3 gap-2.5">
+                {themeOptions.map((option) => {
+                  const Icon = option.icon
+                  const selected = theme === option.id
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setTheme(option.id)}
+                      className={`flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-all ${
+                        selected
+                          ? "border-blue-600 bg-blue-500/5 text-blue-700 ring-2 ring-blue-600/20 dark:text-blue-300"
+                          : "border-border bg-background text-foreground hover:border-foreground/20 hover:bg-muted/40"
+                      }`}
+                    >
+                      <Icon className="size-4.5" />
+                      <span className="text-xs font-medium">
+                        {option.label}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Corner Roundness */}
+            <div className="space-y-2.5">
+              <Label className="text-sm font-medium text-foreground">
+                {t.settings.appearance.borderRadiusLabel}
+              </Label>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {radiusOptions.map((option) => {
+                  const selected = borderRadius === option.id
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setBorderRadius(option.id)}
+                      className={`flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-all ${
+                        selected
+                          ? "border-blue-600 bg-blue-500/5 ring-2 ring-blue-600/20"
+                          : "border-border bg-background hover:border-foreground/20 hover:bg-muted/40"
+                      }`}
+                    >
+                      <div
+                        className={`size-6 border-2 border-foreground/50 bg-muted ${option.previewClass}`}
+                      />
+                      <span className="text-xs font-medium text-foreground">
+                        {option.label}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Language (i18n) Card */}

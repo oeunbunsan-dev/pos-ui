@@ -15,30 +15,51 @@ export function DashboardView() {
   const [dashboardKPISummaryCards, setDashboardKPISummaryCards] =
     useState<DashboardKPISummaryCards | null>(null)
   const [period, setPeriod] = useState<SalesChartPeriod>("month")
-  const [salesChartSeriesData, setSalesChartSeriesData] =
-    useState<SalesChartSeriesData | null>(null)
+  const [salesChartByPeriod, setSalesChartByPeriod] = useState<
+    Partial<Record<SalesChartPeriod, SalesChartSeriesData>>
+  >({})
 
   useEffect(() => {
+    let isCurrentRequest = true
+
     const fetchDashboardKPISummaryCards = async () => {
       try {
-        const result = await dashboardService.getDashboardKPISummaryCards()
-        setDashboardKPISummaryCards(result)
+        const summaryResult =
+          await dashboardService.getDashboardKPISummaryCards()
+        if (isCurrentRequest) {
+          setDashboardKPISummaryCards(summaryResult)
+        }
       } catch (error) {
-        console.error("Error fetching dashboard KPI summary cards:", error)
+        if (isCurrentRequest) {
+          console.error("Error fetching dashboard KPI summary cards:", error)
+        }
       }
     }
 
     void fetchDashboardKPISummaryCards()
+
+    return () => {
+      isCurrentRequest = false
+    }
   }, [])
 
+  const currentSalesChartData = salesChartByPeriod[period] ?? null
+
   useEffect(() => {
+    if (currentSalesChartData) {
+      return
+    }
+
     let isCurrentRequest = true
 
     const fetchSalesChartSeriesData = async () => {
       try {
         const result = await dashboardService.getSalesChartSeriesData(period)
         if (isCurrentRequest) {
-          setSalesChartSeriesData(result)
+          setSalesChartByPeriod((prev) => ({
+            ...prev,
+            [period]: result,
+          }))
         }
       } catch (error) {
         if (isCurrentRequest) {
@@ -52,14 +73,14 @@ export function DashboardView() {
     return () => {
       isCurrentRequest = false
     }
-  }, [period])
+  }, [period, currentSalesChartData])
 
   return (
     <>
       <KpiCards kpiCards={dashboardKPISummaryCards} />
       <QuickActions />
       <SalesChartCard
-        seriesData={salesChartSeriesData}
+        seriesData={currentSalesChartData}
         period={period}
         onPeriodChange={setPeriod}
       />

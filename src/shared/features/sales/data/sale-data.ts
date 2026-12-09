@@ -7,6 +7,8 @@ export interface SaleCatalogItem {
   category: string
   price: number
   stock: number | null
+  lowStockThreshold?: number
+  imageUrl?: string | null
   accent: "blue" | "emerald" | "amber" | "rose" | "violet"
 }
 

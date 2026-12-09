@@ -44,10 +44,12 @@ export function SaleReceiptDialog({
         ? t.sales.khqr
         : t.sales.card
 
+  const totalUnits = sale.lines.reduce((sum, line) => sum + line.quantity, 0)
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader className="items-center text-center">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-md print:max-h-none print:overflow-visible">
+        <DialogHeader className="shrink-0 items-center text-center">
           <div className="mb-1 flex size-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/20">
             <CheckCircle2 className="size-6" />
           </div>
@@ -55,8 +57,8 @@ export function SaleReceiptDialog({
           <DialogDescription>{t.sales.receiptSubtitle}</DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-xl border bg-muted/30 p-4 text-xs">
-          <div className="flex items-center justify-between gap-2 pb-3">
+        <div className="flex min-h-0 flex-1 flex-col rounded-xl border bg-muted/30 p-4 text-xs">
+          <div className="flex shrink-0 items-center justify-between gap-2 pb-3">
             <div className="flex items-center gap-2">
               <div className="flex size-7 items-center justify-center rounded-md bg-blue-600 text-white">
                 <Store className="size-3.5" />
@@ -73,9 +75,9 @@ export function SaleReceiptDialog({
             </Badge>
           </div>
 
-          <Separator className="my-2.5" />
+          <Separator className="my-2.5 shrink-0" />
 
-          <div className="grid grid-cols-2 gap-y-1 text-muted-foreground">
+          <div className="grid shrink-0 grid-cols-2 gap-y-1 text-muted-foreground">
             <span>{t.sales.date}:</span>
             <span className="text-right font-medium text-foreground tabular-nums">
               {sale.date}
@@ -90,9 +92,18 @@ export function SaleReceiptDialog({
             </span>
           </div>
 
-          <Separator className="my-3" />
+          <Separator className="my-3 shrink-0" />
 
-          <div className="space-y-2">
+          <div className="mb-2 flex shrink-0 items-center justify-between text-[11px] font-medium text-muted-foreground">
+            <span>
+              {totalUnits} {t.sales.itemsCount}
+            </span>
+            <span className="tabular-nums">
+              {sale.lines.length} SKU
+            </span>
+          </div>
+
+          <div className="max-h-56 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1.5 print:max-h-none print:overflow-visible">
             {sale.lines.map((line) => (
               <div
                 key={line.item.id}
@@ -106,16 +117,16 @@ export function SaleReceiptDialog({
                     {line.quantity} × {formatUsd(line.item.price)}
                   </p>
                 </div>
-                <span className="font-semibold text-foreground tabular-nums">
+                <span className="shrink-0 font-semibold text-foreground tabular-nums">
                   {formatUsd(line.item.price * line.quantity)}
                 </span>
               </div>
             ))}
           </div>
 
-          <Separator className="my-3" />
+          <Separator className="my-3 shrink-0" />
 
-          <div className="space-y-1.5">
+          <div className="shrink-0 space-y-1.5">
             <div className="flex justify-between text-muted-foreground">
               <span>{t.sales.subtotal}</span>
               <span className="tabular-nums">{formatUsd(sale.subtotal)}</span>
@@ -155,12 +166,12 @@ export function SaleReceiptDialog({
             )}
           </div>
 
-          <p className="mt-4 text-center text-[11px] text-muted-foreground">
+          <p className="mt-4 shrink-0 text-center text-[11px] text-muted-foreground">
             {t.sales.thankYou}
           </p>
         </div>
 
-        <DialogFooter className="gap-2 sm:justify-between">
+        <DialogFooter className="shrink-0 gap-2 sm:justify-between">
           <Button
             type="button"
             variant="outline"

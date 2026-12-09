@@ -14,16 +14,51 @@ import {
 
 const STORAGE_KEY = "ekran_pos_store_settings_v1"
 
+export type ThemeMode = "light" | "dark" | "system"
+export type RadiusPreset = "sharp" | "default" | "soft" | "rounded"
+
+export const RADIUS_VALUES: Record<RadiusPreset, string> = {
+  sharp: "0.25rem",
+  default: "0.625rem",
+  soft: "0.875rem",
+  rounded: "1.125rem",
+}
+
+export const FONT_SIZE_BOUNDS = {
+  minLimit: 10,
+  maxLimit: 28,
+  baseMinLimit: 12,
+  baseMaxLimit: 24,
+} as const
+
 export interface StoreSettingsState {
   locale: Locale
   khmerFont: KhmerFontId
   englishFont: EnglishFontId
+  theme: ThemeMode
+  sidebarBgColor: string
+  sidebarAccentColor: string
+  showSidebarFlower: boolean
+  sidebarFlowerOpacity: number
+  minFontSize: number
+  fontSize: number
+  maxFontSize: number
+  borderRadius: RadiusPreset
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettingsState = {
   locale: "km",
   khmerFont: "kantumruy-pro",
   englishFont: "google-sans",
+  theme: "light",
+  sidebarBgColor: "#121826",
+  sidebarAccentColor: "#2563eb",
+  showSidebarFlower: true,
+  sidebarFlowerOpacity: 25,
+  minFontSize: 12,
+  fontSize: 16,
+  maxFontSize: 20,
+  borderRadius: "default",
 }
 
 const DEFAULT_SNAPSHOT = JSON.stringify(DEFAULT_STORE_SETTINGS)
@@ -33,6 +68,15 @@ interface AppSettingsContextValue extends StoreSettingsState {
   setLocale: (locale: Locale) => void
   setKhmerFont: (font: KhmerFontId) => void
   setEnglishFont: (font: EnglishFontId) => void
+  setTheme: (theme: ThemeMode) => void
+  setSidebarBgColor: (color: string) => void
+  setSidebarAccentColor: (color: string) => void
+  setShowSidebarFlower: (show: boolean) => void
+  setSidebarFlowerOpacity: (opacity: number) => void
+  setMinFontSize: (size: number) => void
+  setFontSize: (size: number) => void
+  setMaxFontSize: (size: number) => void
+  setBorderRadius: (radius: RadiusPreset) => void
   resetSettings: () => void
 }
 
@@ -72,6 +116,25 @@ function getServerSnapshot(): string {
   return DEFAULT_SNAPSHOT
 }
 
+function isValidHexColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback
+  }
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function isLightHexColor(hex: string): boolean {
+  const r = Number.parseInt(hex.slice(1, 3), 16)
+  const g = Number.parseInt(hex.slice(3, 5), 16)
+  const b = Number.parseInt(hex.slice(5, 7), 16)
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return luminance > 0.62
+}
+
 function parseSettings(raw: string): StoreSettingsState {
   try {
     const parsed = JSON.parse(raw) as Partial<StoreSettingsState>
@@ -87,7 +150,70 @@ function parseSettings(raw: string): StoreSettingsState {
       parsed.englishFont === "google-sans" || parsed.englishFont === "inter"
         ? parsed.englishFont
         : DEFAULT_STORE_SETTINGS.englishFont
-    return { locale, khmerFont, englishFont }
+    const theme: ThemeMode =
+      parsed.theme === "light" ||
+      parsed.theme === "dark" ||
+      parsed.theme === "system"
+        ? parsed.theme
+        : DEFAULT_STORE_SETTINGS.theme
+    const sidebarBgColor = isValidHexColor(parsed.sidebarBgColor)
+      ? parsed.sidebarBgColor
+      : DEFAULT_STORE_SETTINGS.sidebarBgColor
+    const sidebarAccentColor = isValidHexColor(parsed.sidebarAccentColor)
+      ? parsed.sidebarAccentColor
+      : DEFAULT_STORE_SETTINGS.sidebarAccentColor
+    const showSidebarFlower =
+      typeof parsed.showSidebarFlower === "boolean"
+        ? parsed.showSidebarFlower
+        : DEFAULT_STORE_SETTINGS.showSidebarFlower
+    const sidebarFlowerOpacity = clampNumber(
+      parsed.sidebarFlowerOpacity,
+      DEFAULT_STORE_SETTINGS.sidebarFlowerOpacity,
+      0,
+      60
+    )
+
+    const minFontSize = clampNumber(
+      parsed.minFontSize,
+      DEFAULT_STORE_SETTINGS.minFontSize,
+      FONT_SIZE_BOUNDS.minLimit,
+      FONT_SIZE_BOUNDS.maxLimit - 2
+    )
+    const maxFontSize = clampNumber(
+      parsed.maxFontSize,
+      DEFAULT_STORE_SETTINGS.maxFontSize,
+      Math.max(minFontSize, FONT_SIZE_BOUNDS.minLimit + 2),
+      FONT_SIZE_BOUNDS.maxLimit
+    )
+    const fontSize = clampNumber(
+      parsed.fontSize,
+      DEFAULT_STORE_SETTINGS.fontSize,
+      FONT_SIZE_BOUNDS.baseMinLimit,
+      FONT_SIZE_BOUNDS.baseMaxLimit
+    )
+
+    const borderRadius: RadiusPreset =
+      parsed.borderRadius === "sharp" ||
+      parsed.borderRadius === "default" ||
+      parsed.borderRadius === "soft" ||
+      parsed.borderRadius === "rounded"
+        ? parsed.borderRadius
+        : DEFAULT_STORE_SETTINGS.borderRadius
+
+    return {
+      locale,
+      khmerFont,
+      englishFont,
+      theme,
+      sidebarBgColor,
+      sidebarAccentColor,
+      showSidebarFlower,
+      sidebarFlowerOpacity,
+      minFontSize,
+      fontSize,
+      maxFontSize,
+      borderRadius,
+    }
   } catch {
     return DEFAULT_STORE_SETTINGS
   }
@@ -125,7 +251,70 @@ export function AppSettingsProvider({
       "--font-english-active",
       ENGLISH_FONT_VARS[settings.englishFont]
     )
-  }, [settings.locale, settings.khmerFont, settings.englishFont])
+
+    // Theme mode
+    const applyTheme = (mode: ThemeMode) => {
+      if (mode === "dark") {
+        root.classList.add("dark")
+      } else if (mode === "light") {
+        root.classList.remove("dark")
+      } else {
+        const prefersDark = window.matchMedia(
+          "(prefers-color-scheme: dark)"
+        ).matches
+        root.classList.toggle("dark", prefersDark)
+      }
+    }
+    applyTheme(settings.theme)
+
+    let mediaQuery: MediaQueryList | null = null
+    const handleMediaChange = () => applyTheme("system")
+    if (settings.theme === "system") {
+      mediaQuery = window.matchMedia("(prefers-color-scheme: dark)")
+      mediaQuery.addEventListener("change", handleMediaChange)
+    }
+
+    // Sidebar colors (adapt foreground/border/hover automatically for light vs dark bg)
+    const isLightSidebar = isLightHexColor(settings.sidebarBgColor)
+    root.style.setProperty("--sidebar", settings.sidebarBgColor)
+    root.style.setProperty("--sidebar-primary", settings.sidebarAccentColor)
+    root.style.setProperty("--sidebar-ring", settings.sidebarAccentColor)
+    root.style.setProperty(
+      "--sidebar-foreground",
+      isLightSidebar ? "#0f172a" : "#e9edf5"
+    )
+    root.style.setProperty(
+      "--sidebar-accent",
+      isLightSidebar ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.1)"
+    )
+    root.style.setProperty(
+      "--sidebar-accent-foreground",
+      isLightSidebar ? "#0f172a" : "#ffffff"
+    )
+    root.style.setProperty(
+      "--sidebar-border",
+      isLightSidebar ? "rgba(15, 23, 42, 0.1)" : "rgba(255, 255, 255, 0.08)"
+    )
+
+    // Font sizes (clamped by minFontSize and maxFontSize)
+    root.style.setProperty("--font-size-min", `${settings.minFontSize}px`)
+    root.style.setProperty("--font-size-base", `${settings.fontSize}px`)
+    root.style.setProperty("--font-size-max", `${settings.maxFontSize}px`)
+    const effectiveFontSize = Math.min(
+      settings.maxFontSize,
+      Math.max(settings.minFontSize, settings.fontSize)
+    )
+    root.style.fontSize = `${effectiveFontSize}px`
+
+    // Corner radius
+    root.style.setProperty("--radius", RADIUS_VALUES[settings.borderRadius])
+
+    return () => {
+      if (mediaQuery) {
+        mediaQuery.removeEventListener("change", handleMediaChange)
+      }
+    }
+  }, [settings])
 
   const setLocale = React.useCallback(
     (locale: Locale) => {
@@ -148,6 +337,106 @@ export function AppSettingsProvider({
     [settings]
   )
 
+  const setTheme = React.useCallback(
+    (theme: ThemeMode) => {
+      writeSettings({ ...settings, theme })
+    },
+    [settings]
+  )
+
+  const setSidebarBgColor = React.useCallback(
+    (sidebarBgColor: string) => {
+      if (!isValidHexColor(sidebarBgColor)) return
+      writeSettings({ ...settings, sidebarBgColor })
+    },
+    [settings]
+  )
+
+  const setSidebarAccentColor = React.useCallback(
+    (sidebarAccentColor: string) => {
+      if (!isValidHexColor(sidebarAccentColor)) return
+      writeSettings({ ...settings, sidebarAccentColor })
+    },
+    [settings]
+  )
+
+  const setShowSidebarFlower = React.useCallback(
+    (showSidebarFlower: boolean) => {
+      writeSettings({ ...settings, showSidebarFlower })
+    },
+    [settings]
+  )
+
+  const setSidebarFlowerOpacity = React.useCallback(
+    (sidebarFlowerOpacity: number) => {
+      writeSettings({
+        ...settings,
+        sidebarFlowerOpacity: clampNumber(sidebarFlowerOpacity, 25, 0, 60),
+      })
+    },
+    [settings]
+  )
+
+  const setMinFontSize = React.useCallback(
+    (nextMin: number) => {
+      const clampedMin = clampNumber(
+        nextMin,
+        settings.minFontSize,
+        FONT_SIZE_BOUNDS.minLimit,
+        FONT_SIZE_BOUNDS.maxLimit - 2
+      )
+      const adjustedMax = Math.max(settings.maxFontSize, clampedMin)
+      const adjustedBase = Math.max(settings.fontSize, clampedMin)
+      writeSettings({
+        ...settings,
+        minFontSize: clampedMin,
+        fontSize: adjustedBase,
+        maxFontSize: adjustedMax,
+      })
+    },
+    [settings]
+  )
+
+  const setFontSize = React.useCallback(
+    (nextBase: number) => {
+      const clampedBase = clampNumber(
+        nextBase,
+        settings.fontSize,
+        settings.minFontSize,
+        settings.maxFontSize
+      )
+      writeSettings({ ...settings, fontSize: clampedBase })
+    },
+    [settings]
+  )
+
+  const setMaxFontSize = React.useCallback(
+    (nextMax: number) => {
+      const clampedMax = clampNumber(
+        nextMax,
+        settings.maxFontSize,
+        FONT_SIZE_BOUNDS.minLimit + 2,
+        FONT_SIZE_BOUNDS.maxLimit
+      )
+      const adjustedMin = Math.min(settings.minFontSize, clampedMax)
+      const adjustedBase = Math.min(settings.fontSize, clampedMax)
+      writeSettings({
+        ...settings,
+        minFontSize: adjustedMin,
+        fontSize: adjustedBase,
+        maxFontSize: clampedMax,
+      })
+    },
+    [settings]
+  )
+
+  const setBorderRadius = React.useCallback(
+    (borderRadius: RadiusPreset) => {
+      writeSettings({ ...settings, borderRadius })
+    },
+    [settings]
+  )
+
   const resetSettings = React.useCallback(() => {
     writeSettings(DEFAULT_STORE_SETTINGS)
   }, [])
@@ -159,9 +448,33 @@ export function AppSettingsProvider({
       setLocale,
       setKhmerFont,
       setEnglishFont,
+      setTheme,
+      setSidebarBgColor,
+      setSidebarAccentColor,
+      setShowSidebarFlower,
+      setSidebarFlowerOpacity,
+      setMinFontSize,
+      setFontSize,
+      setMaxFontSize,
+      setBorderRadius,
       resetSettings,
     }),
-    [settings, setLocale, setKhmerFont, setEnglishFont, resetSettings]
+    [
+      settings,
+      setLocale,
+      setKhmerFont,
+      setEnglishFont,
+      setTheme,
+      setSidebarBgColor,
+      setSidebarAccentColor,
+      setShowSidebarFlower,
+      setSidebarFlowerOpacity,
+      setMinFontSize,
+      setFontSize,
+      setMaxFontSize,
+      setBorderRadius,
+      resetSettings,
+    ]
   )
 
   return (

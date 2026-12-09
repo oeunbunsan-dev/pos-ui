@@ -1,29 +1,38 @@
 "use client"
 
 import * as React from "react"
+import { useRouter } from "next/navigation"
 import {
   Check,
   ChevronRight,
   Copy,
   Download,
+  FolderPlus,
   ImageIcon,
   MoreHorizontal,
   Package,
+  PackagePlus,
   Pencil,
   Plus,
+  Printer,
   Search,
   Settings,
   Trash2,
+  Upload,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import { toast } from "@/components/ui/toast"
+import { useBarcodeScanner } from "@/hooks/use-barcode-scanner"
 import { itemService } from "@/src/shared/apis/services/item.service"
 import type {
   ItemApiRecord,
+  ItemCategoryRecord,
   ItemSearchField,
+  ItemStockStatus,
 } from "@/src/shared/apis/services/item.service"
 import {
   DropdownMenu,
@@ -50,10 +59,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { CategoryFormDialog } from "@/src/shared/features/items/components/category-form-dialog"
+import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
+import { BarcodePrintDialog } from "@/src/shared/features/items/components/barcode-print-dialog"
 import {
   ItemFormDialog,
   type ItemFormValues,
 } from "@/src/shared/features/items/components/item-form-dialog"
+import { ItemImportDialog } from "@/src/shared/features/items/components/item-import-dialog"
 import {
   formatCurrency,
   ITEM_CATEGORIES,
@@ -94,22 +107,40 @@ function mapItemRecord(record: ItemApiRecord): PosItem {
     costPrice: Number(record.costPrice),
     sellingPrice: Number(record.sellingPrice),
     quantity: record.quantity,
+    lowStockThreshold: record.lowStockThreshold ?? 5,
+    imageUrl: record.imageUrl ?? null,
     imageTone: null,
   }
 }
 
 export function ItemView() {
   const { t } = useAppSettings()
+  const router = useRouter()
 
   const [items, setItems] = React.useState<PosItem[]>([])
   const [itemTotal, setItemTotal] = React.useState(0)
   const [totalPages, setTotalPages] = React.useState(1)
   const [refreshKey, setRefreshKey] = React.useState(0)
-  const [requestError, setRequestError] = React.useState("")
+  const [hasRequestError, setHasRequestError] = React.useState(false)
   const [searchInput, setSearchInput] = React.useState("")
   const [appliedSearch, setAppliedSearch] = React.useState("")
   const [fieldFilter, setFieldFilter] = React.useState<SearchField>("all")
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all")
+  const [stockFilter, setStockFilter] = React.useState<ItemStockStatus>(() => {
+    if (typeof window === "undefined") return "all"
+    const initialStock = new URLSearchParams(window.location.search).get(
+      "stockStatus"
+    )
+    if (
+      initialStock === "in_stock" ||
+      initialStock === "low_stock" ||
+      initialStock === "out_of_stock" ||
+      initialStock === "untracked"
+    ) {
+      return initialStock
+    }
+    return "all"
+  })
   const [currentPage, setCurrentPage] = React.useState(1)
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
   const [visibleColumns, setVisibleColumns] = React.useState<VisibleColumns>({
@@ -122,7 +153,71 @@ export function ItemView() {
   })
 
   const [dialogOpen, setDialogOpen] = React.useState(false)
+  const [categoryDialogOpen, setCategoryDialogOpen] = React.useState(false)
+  const [importDialogOpen, setImportDialogOpen] = React.useState(false)
+  const [printDialogOpen, setPrintDialogOpen] = React.useState(false)
+  const [printTargets, setPrintTargets] = React.useState<PosItem[]>([])
   const [editingItem, setEditingItem] = React.useState<PosItem | null>(null)
+  const [scannedUpc, setScannedUpc] = React.useState("")
+  const [apiCategories, setApiCategories] = React.useState<string[]>([])
+  const [categoryRefreshKey, setCategoryRefreshKey] = React.useState(0)
+
+  React.useEffect(() => {
+    let isCurrentRequest = true
+
+    const fetchCategories = async () => {
+      try {
+        const records = await itemService.listItemCategories()
+        if (isCurrentRequest) {
+          const names = records
+            .map((record) => (record.fullPath || record.name).trim())
+            .filter(Boolean)
+          setApiCategories(Array.from(new Set(names)))
+        }
+      } catch (error) {
+        if (isCurrentRequest) {
+          console.error("Error fetching categories:", error)
+        }
+      }
+    }
+
+    void fetchCategories()
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [categoryRefreshKey])
+
+  const categoryOptions = React.useMemo(() => {
+    const merged = new Set<string>(apiCategories)
+    for (const item of items) {
+      if (item.categoryFullPath.trim()) {
+        merged.add(item.categoryFullPath.trim())
+      }
+    }
+    if (merged.size === 0) {
+      for (const fallback of ITEM_CATEGORIES) {
+        merged.add(fallback)
+      }
+    }
+    return Array.from(merged)
+  }, [apiCategories, items])
+
+  const handleCategoryCreated = React.useCallback(
+    (category: string | ItemCategoryRecord) => {
+      const label =
+        typeof category === "string"
+          ? category.trim()
+          : (category.fullPath || category.name).trim()
+      if (label) {
+        setApiCategories((prev) =>
+          prev.includes(label) ? prev : [...prev, label]
+        )
+      }
+      setCategoryRefreshKey((prev) => prev + 1)
+    },
+    []
+  )
 
   React.useEffect(() => {
     let isCurrentRequest = true
@@ -133,6 +228,7 @@ export function ItemView() {
           search: appliedSearch.trim() || undefined,
           field: fieldFilter,
           category: categoryFilter === "all" ? undefined : categoryFilter,
+          stockStatus: stockFilter === "all" ? undefined : stockFilter,
           page: currentPage,
           limit: PAGE_SIZE,
         })
@@ -142,7 +238,7 @@ export function ItemView() {
           setItemTotal(response.meta.total)
           const nextTotalPages = Math.max(1, response.meta.totalPages)
           setTotalPages(nextTotalPages)
-          setRequestError("")
+          setHasRequestError(false)
           if (currentPage > nextTotalPages) {
             setCurrentPage(nextTotalPages)
           }
@@ -150,7 +246,7 @@ export function ItemView() {
       } catch (error) {
         if (isCurrentRequest) {
           console.error("Error fetching items:", error)
-          setRequestError(t.items.requestError)
+          setHasRequestError(true)
         }
       }
     }
@@ -166,7 +262,7 @@ export function ItemView() {
     currentPage,
     fieldFilter,
     refreshKey,
-    t.items.requestError,
+    stockFilter,
   ])
 
   const fieldLabels: Record<SearchField, string> = {
@@ -209,12 +305,69 @@ export function ItemView() {
 
   const handleOpenCreate = () => {
     setEditingItem(null)
+    setScannedUpc("")
     setDialogOpen(true)
   }
 
   const handleOpenEdit = (item: PosItem) => {
     setEditingItem(item)
+    setScannedUpc("")
     setDialogOpen(true)
+  }
+
+  const handleBarcodeScan = React.useCallback(
+    async (code: string) => {
+      const trimmed = code.trim()
+      if (!trimmed) return
+
+      try {
+        const record = await itemService.getItemByUpc(trimmed)
+        setEditingItem(mapItemRecord(record))
+        setScannedUpc("")
+        setDialogOpen(true)
+      } catch {
+        setEditingItem(null)
+        setScannedUpc(trimmed)
+        setDialogOpen(true)
+        toast.add({
+          type: "info",
+          title: trimmed,
+          description: t.items.scanCreateHint,
+        })
+      }
+    },
+    [t.items.scanCreateHint]
+  )
+
+  useBarcodeScanner(
+    (code) => {
+      void handleBarcodeScan(code)
+    },
+    {
+      enabled:
+        !dialogOpen &&
+        !importDialogOpen &&
+        !categoryDialogOpen &&
+        !printDialogOpen,
+    }
+  )
+
+  const handleOpenPrintDialog = (targetItems: PosItem[]) => {
+    const withUpc = targetItems.filter((item) => item.upc.trim().length > 0)
+    if (withUpc.length === 0) {
+      toast.add({
+        type: "warning",
+        title: t.items.noUpcToPrint,
+      })
+      return
+    }
+    setPrintTargets(withUpc)
+    setPrintDialogOpen(true)
+  }
+
+  const handlePrintSelectedBarcodes = () => {
+    const selectedItems = items.filter((item) => selectedIds.includes(item.id))
+    handleOpenPrintDialog(selectedItems)
   }
 
   const handleSaveItem = async (values: ItemFormValues) => {
@@ -234,7 +387,7 @@ export function ItemView() {
       setRefreshKey((prev) => prev + 1)
     } catch (error) {
       console.error("Error duplicating item:", error)
-      setRequestError(t.items.requestError)
+      setHasRequestError(true)
     }
   }
 
@@ -245,7 +398,7 @@ export function ItemView() {
       setRefreshKey((prev) => prev + 1)
     } catch (error) {
       console.error("Error deleting item:", error)
-      setRequestError(t.items.requestError)
+      setHasRequestError(true)
     }
   }
 
@@ -258,7 +411,7 @@ export function ItemView() {
       setRefreshKey((prev) => prev + 1)
     } catch (error) {
       console.error("Error deleting selected items:", error)
-      setRequestError(t.items.requestError)
+      setHasRequestError(true)
     }
   }
 
@@ -304,7 +457,7 @@ export function ItemView() {
       URL.revokeObjectURL(url)
     } catch (error) {
       console.error("Error exporting items:", error)
-      setRequestError(t.items.requestError)
+      setHasRequestError(true)
     }
   }
 
@@ -312,7 +465,7 @@ export function ItemView() {
     setVisibleColumns((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  const renderQuantity = (qty: number | null) => {
+  const renderQuantity = (qty: number | null, threshold = 5) => {
     if (qty === null) {
       return (
         <span className="text-xs text-muted-foreground/75">
@@ -330,7 +483,7 @@ export function ItemView() {
         </Badge>
       )
     }
-    if (qty <= 5) {
+    if (qty <= threshold) {
       return (
         <Badge
           variant="secondary"
@@ -348,6 +501,14 @@ export function ItemView() {
         {qty}
       </Badge>
     )
+  }
+
+  const stockLabels: Record<ItemStockStatus, string> = {
+    all: t.items.stockAll,
+    in_stock: t.items.stockInStock,
+    low_stock: t.items.stockLowStock,
+    out_of_stock: t.items.stockOutOfStock,
+    untracked: t.items.stockUntracked,
   }
 
   return (
@@ -415,11 +576,42 @@ export function ItemView() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t.items.all}</SelectItem>
-                {ITEM_CATEGORIES.map((category) => (
+                {categoryOptions.map((category) => (
                   <SelectItem key={category} value={category}>
                     {category}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {t.items.stockStatusLabel}:
+            </span>
+            <Select
+              value={stockFilter}
+              onValueChange={(value) => {
+                if (!value) return
+                setStockFilter(value as ItemStockStatus)
+                setCurrentPage(1)
+              }}
+            >
+              <SelectTrigger className="h-9 w-36 bg-background">
+                <SelectValue>{stockLabels[stockFilter]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t.items.stockAll}</SelectItem>
+                <SelectItem value="in_stock">{t.items.stockInStock}</SelectItem>
+                <SelectItem value="low_stock">
+                  {t.items.stockLowStock}
+                </SelectItem>
+                <SelectItem value="out_of_stock">
+                  {t.items.stockOutOfStock}
+                </SelectItem>
+                <SelectItem value="untracked">
+                  {t.items.stockUntracked}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -434,6 +626,16 @@ export function ItemView() {
         </form>
 
         <div className="flex items-center gap-2 self-end xl:self-auto">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setCategoryDialogOpen(true)}
+            className="h-9 gap-1.5 px-3.5"
+          >
+            <FolderPlus className="size-4" />
+            <span>{t.items.newCategory}</span>
+          </Button>
+
           <Button
             type="button"
             onClick={handleOpenCreate}
@@ -456,7 +658,11 @@ export function ItemView() {
             >
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={() => setImportDialogOpen(true)}>
+                <Upload className="size-4" />
+                <span>{t.items.importCsv}</span>
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={handleExportCsv}>
                 <Download className="size-4" />
                 <span>{t.items.exportCsv}</span>
@@ -464,6 +670,10 @@ export function ItemView() {
               {selectedIds.length > 0 && (
                 <>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={handlePrintSelectedBarcodes}>
+                    <Printer className="size-4" />
+                    <span>{t.items.printBarcodes}</span>
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     variant="destructive"
                     onClick={handleDeleteSelected}
@@ -478,9 +688,9 @@ export function ItemView() {
         </div>
       </div>
 
-      {requestError && (
+      {hasRequestError && (
         <p role="alert" className="text-sm text-destructive">
-          {requestError}
+          {t.items.requestError}
         </p>
       )}
 
@@ -497,6 +707,14 @@ export function ItemView() {
               onClick={() => setSelectedIds([])}
             >
               {t.items.clearSelection}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handlePrintSelectedBarcodes}
+            >
+              <Printer className="size-3.5" />
+              {t.items.printBarcodes}
             </Button>
             <Button
               variant="destructive"
@@ -751,6 +969,25 @@ export function ItemView() {
                                 <Copy className="size-3.5" />
                                 <span>{t.items.duplicate}</span>
                               </DropdownMenuItem>
+                              {item.upc && (
+                                <DropdownMenuItem
+                                  onClick={() => handleOpenPrintDialog([item])}
+                                >
+                                  <Printer className="size-3.5" />
+                                  <span>{t.items.printSticker}</span>
+                                </DropdownMenuItem>
+                              )}
+                              {item.quantity !== null &&
+                                item.quantity <= (item.lowStockThreshold ?? 5) && (
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      router.push(`/receiving?itemId=${item.id}`)
+                                    }
+                                  >
+                                    <PackagePlus className="size-3.5" />
+                                    <span>{t.items.restock}</span>
+                                  </DropdownMenuItem>
+                                )}
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
                                 variant="destructive"
@@ -814,13 +1051,25 @@ export function ItemView() {
                       )}
 
                       {visibleColumns.quantity && (
-                        <TableCell>{renderQuantity(item.quantity)}</TableCell>
+                        <TableCell>
+                          {renderQuantity(
+                            item.quantity,
+                            item.lowStockThreshold
+                          )}
+                        </TableCell>
                       )}
 
                       {visibleColumns.image && (
                         <TableCell className="pr-5 text-right">
                           <div className="flex justify-end">
-                            {item.imageTone ? (
+                            {resolveImageUrl(item.imageUrl) ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={resolveImageUrl(item.imageUrl)}
+                                alt={item.name}
+                                className="size-9 rounded-lg border object-cover"
+                              />
+                            ) : item.imageTone ? (
                               <div
                                 className={`flex size-9 items-center justify-center rounded-lg ${THUMBNAIL_TONES[item.imageTone]}`}
                               >
@@ -844,11 +1093,38 @@ export function ItemView() {
       </Card>
 
       <ItemFormDialog
-        key={`${editingItem?.id ?? "new"}-${dialogOpen ? "open" : "closed"}`}
+        key={`${editingItem?.id ?? "new"}-${scannedUpc}-${dialogOpen ? "open" : "closed"}`}
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         editingItem={editingItem}
+        initialUpc={scannedUpc}
+        categories={categoryOptions}
+        onCategoryCreated={handleCategoryCreated}
         onSubmit={handleSaveItem}
+      />
+
+      <ItemImportDialog
+        key={importDialogOpen ? "import-open" : "import-closed"}
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+        onImported={() => {
+          setCurrentPage(1)
+          setRefreshKey((prev) => prev + 1)
+        }}
+      />
+
+      <BarcodePrintDialog
+        key={`${printTargets.map((i) => i.id).join(",")}-${printDialogOpen ? "print-open" : "print-closed"}`}
+        open={printDialogOpen}
+        onOpenChange={setPrintDialogOpen}
+        items={printTargets}
+      />
+
+      <CategoryFormDialog
+        key={categoryDialogOpen ? "category-open" : "category-closed"}
+        open={categoryDialogOpen}
+        onOpenChange={setCategoryDialogOpen}
+        onCreated={handleCategoryCreated}
       />
     </div>
   )

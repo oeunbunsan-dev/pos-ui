@@ -18,6 +18,7 @@ export interface Employee {
   phoneNumber: string
   role: EmployeeRole
   location: string
+  avatarUrl?: string | null
   active: boolean
   permissions: PermissionModule[]
 }

@@ -40,6 +40,15 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { toast } from "@/components/ui/toast"
+import {
+  isLikelyBarcode,
+  useBarcodeScanner,
+} from "@/hooks/use-barcode-scanner"
+import {
+  itemService,
+  type ItemApiRecord,
+} from "@/src/shared/apis/services/item.service"
 import { CUSTOMER_LOCATIONS } from "@/src/shared/features/customer/data/customer-data"
 import {
   INITIAL_ITEMS,
@@ -58,6 +67,21 @@ import {
 } from "@/src/shared/features/sales/data/sale-data"
 import { INITIAL_SUPPLIERS } from "@/src/shared/features/suppliers/data/supplier-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
+
+function mapApiItemToPosItem(record: ItemApiRecord): PosItem {
+  const parsedCost = Number(record.costPrice)
+  const parsedSelling = Number(record.sellingPrice)
+  return {
+    id: record.id,
+    name: record.name,
+    upc: record.upc ?? "",
+    categoryFullPath: record.categoryFullPath,
+    costPrice: Number.isNaN(parsedCost) ? 0 : parsedCost,
+    sellingPrice: Number.isNaN(parsedSelling) ? 0 : parsedSelling,
+    quantity: record.quantity,
+    imageTone: null,
+  }
+}
 
 export function ReceivingView() {
   const { t } = useAppSettings()
@@ -79,6 +103,53 @@ export function ReceivingView() {
   const [successMessage, setSuccessMessage] = React.useState<string | null>(
     null
   )
+
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null)
+  const scanAutoSubmitTimerRef = React.useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null)
+  const lastSearchInputTimeRef = React.useRef<number>(0)
+  const rapidInputCountRef = React.useRef<number>(0)
+
+  React.useEffect(() => {
+    searchInputRef.current?.focus({ preventScroll: true })
+    return () => {
+      if (scanAutoSubmitTimerRef.current !== null) {
+        clearTimeout(scanAutoSubmitTimerRef.current)
+      }
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const handlePointerUp = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof HTMLElement)) return
+      if (
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"], [role="dialog"]'
+        )
+      ) {
+        return
+      }
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (
+          active instanceof HTMLElement &&
+          active.matches(
+            'input, textarea, select, [contenteditable="true"], [role="combobox"]'
+          )
+        ) {
+          return
+        }
+        searchInputRef.current?.focus({ preventScroll: true })
+      })
+    }
+
+    document.addEventListener("pointerup", handlePointerUp)
+    return () => {
+      document.removeEventListener("pointerup", handlePointerUp)
+    }
+  }, [])
 
   const matchingItems = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -108,7 +179,7 @@ export function ReceivingView() {
     [lines]
   )
 
-  const handleAddItem = (item: PosItem) => {
+  const handleAddItem = React.useCallback((item: PosItem) => {
     setSuccessMessage(null)
     setLines((prev) => {
       const existing = prev.find((line) => line.itemId === item.id)
@@ -130,21 +201,134 @@ export function ReceivingView() {
         },
       ]
     })
+  }, [])
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const prefillItemId = params.get("itemId")
+    if (!prefillItemId) return
+
+    let cancelled = false
+    itemService
+      .getItemById(prefillItemId)
+      .then((record) => {
+        if (!cancelled) {
+          handleAddItem(mapApiItemToPosItem(record))
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("Error pre-filling receiving item:", error)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [handleAddItem])
+
+  const handleBarcodeScan = React.useCallback(
+    async (code: string) => {
+      const trimmed = code.trim()
+      if (!trimmed) return
+
+      try {
+        const record = await itemService.getItemByUpc(trimmed)
+        handleAddItem(mapApiItemToPosItem(record))
+      } catch (error) {
+        console.error("Error looking up item by UPC:", error)
+        toast.add({
+          type: "error",
+          title: t.receiving.barcodeNotFound,
+          description: trimmed,
+        })
+      }
+    },
+    [handleAddItem, t.receiving.barcodeNotFound]
+  )
+
+  useBarcodeScanner((code) => {
+    void handleBarcodeScan(code)
+  })
+
+  const clearScanAutoSubmit = React.useCallback(() => {
+    if (scanAutoSubmitTimerRef.current !== null) {
+      clearTimeout(scanAutoSubmitTimerRef.current)
+      scanAutoSubmitTimerRef.current = null
+    }
+    rapidInputCountRef.current = 0
+    lastSearchInputTimeRef.current = 0
+  }, [])
+
+  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const nextValue = e.target.value
+    const delta = nextValue.length - searchQuery.length
+    setSearchQuery(nextValue)
+
+    if (scanAutoSubmitTimerRef.current !== null) {
+      clearTimeout(scanAutoSubmitTimerRef.current)
+      scanAutoSubmitTimerRef.current = null
+    }
+
+    if (!nextValue.trim()) {
+      clearScanAutoSubmit()
+      return
+    }
+
+    const now = Date.now()
+    const isBurst = delta >= 4
+    const isRapidChar =
+      delta > 0 &&
+      lastSearchInputTimeRef.current > 0 &&
+      now - lastSearchInputTimeRef.current <= 150
+
+    if (isBurst || isRapidChar) {
+      rapidInputCountRef.current += delta
+    } else {
+      rapidInputCountRef.current = delta > 0 ? delta : 0
+    }
+    lastSearchInputTimeRef.current = now
+
+    if (isLikelyBarcode(nextValue) && (isBurst || rapidInputCountRef.current >= 5)) {
+      const candidate = nextValue.trim()
+      scanAutoSubmitTimerRef.current = setTimeout(() => {
+        clearScanAutoSubmit()
+        setSearchQuery("")
+        void handleBarcodeScan(candidate)
+      }, 220)
+    }
+  }
+
+  const handleSearchPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData("text").trim()
+    if (isLikelyBarcode(pasted)) {
+      e.preventDefault()
+      clearScanAutoSubmit()
+      setSearchQuery("")
+      void handleBarcodeScan(pasted)
+    }
   }
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter") return
-    const query = searchQuery.trim().toLowerCase()
+    const query = searchQuery.trim()
     if (!query) return
+    e.preventDefault()
+    clearScanAutoSubmit()
+
     const exactMatch = INITIAL_ITEMS.find(
       (item) =>
-        item.upc.toLowerCase() === query || item.name.toLowerCase() === query
+        item.upc.toLowerCase() === query.toLowerCase() ||
+        item.name.toLowerCase() === query.toLowerCase()
     )
     if (exactMatch) {
-      e.preventDefault()
       handleAddItem(exactMatch)
       setSearchQuery("")
+      return
     }
+
+    void handleBarcodeScan(query)
+    setSearchQuery("")
   }
 
   const handleUpdateQty = (itemId: string, delta: number) => {
@@ -265,8 +449,10 @@ export function ReceivingView() {
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
+                ref={searchInputRef}
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={handleSearchChange}
+                onPaste={handleSearchPaste}
                 onKeyDown={handleSearchKeyDown}
                 placeholder={t.receiving.searchItemPlaceholder}
                 className="h-10 bg-muted/40 pr-10 pl-9 focus-visible:bg-background"

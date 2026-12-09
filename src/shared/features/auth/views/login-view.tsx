@@ -19,10 +19,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { authService } from "@/src/shared/apis/services/auth.service"
 
-interface LoginViewProps {
-  onSwitchToRegister?: () => void
-}
-
 function getErrorMessage(error: unknown): string {
   if (typeof error === "object" && error !== null) {
     const maybeMessage = (error as { message?: unknown }).message
@@ -36,7 +32,7 @@ function getErrorMessage(error: unknown): string {
   return "Invalid email or password. Please try again."
 }
 
-export function LoginView({ onSwitchToRegister }: LoginViewProps) {
+export function LoginView() {
   const router = useRouter()
   const [email, setEmail] = React.useState("")
   const [password, setPassword] = React.useState("")
@@ -54,7 +50,17 @@ export function LoginView({ onSwitchToRegister }: LoginViewProps) {
         email: email.trim(),
         password,
       })
-      router.push("/dashboard")
+      const redirectParam = new URLSearchParams(window.location.search).get(
+        "redirect",
+      )
+      const target =
+        redirectParam &&
+        redirectParam.startsWith("/") &&
+        !redirectParam.startsWith("//")
+          ? redirectParam
+          : "/dashboard"
+      router.replace(target)
+      router.refresh()
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -154,26 +160,6 @@ export function LoginView({ onSwitchToRegister }: LoginViewProps) {
               "Sign in"
             )}
           </Button>
-
-          <p className="text-center text-xs text-muted-foreground">
-            Don&apos;t have an account?{" "}
-            {onSwitchToRegister ? (
-              <button
-                type="button"
-                onClick={onSwitchToRegister}
-                className="font-medium text-blue-600 underline-offset-4 hover:underline"
-              >
-                Create account
-              </button>
-            ) : (
-              <Link
-                href="/register"
-                className="font-medium text-blue-600 underline-offset-4 hover:underline"
-              >
-                Create account
-              </Link>
-            )}
-          </p>
         </CardFooter>
       </form>
     </Card>

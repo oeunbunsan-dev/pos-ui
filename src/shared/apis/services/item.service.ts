@@ -2,10 +2,18 @@ import { apiInstance } from "../core"
 
 export type ItemSearchField = "all" | "name" | "upc" | "category"
 
+export type ItemStockStatus =
+  | "all"
+  | "in_stock"
+  | "low_stock"
+  | "out_of_stock"
+  | "untracked"
+
 export interface ItemListParams {
   search?: string
   field?: ItemSearchField
   category?: string
+  stockStatus?: ItemStockStatus
   page?: number
   limit?: number
 }
@@ -18,6 +26,7 @@ export interface ItemApiRecord {
   costPrice: number | string
   sellingPrice: number | string
   quantity: number | null
+  lowStockThreshold?: number
   imageUrl?: string | null
   isKit?: boolean
 }
@@ -29,6 +38,8 @@ export interface ItemInput {
   costPrice: number
   sellingPrice: number
   quantity: number | null
+  lowStockThreshold?: number
+  imageUrl?: string | null
 }
 
 export interface ItemListResponse {
@@ -41,7 +52,118 @@ export interface ItemListResponse {
   }
 }
 
-export type ItemCategoryInput = Record<string, unknown>
+export interface ItemCategoryRecord {
+  id: string
+  name: string
+  fullPath?: string | null
+  parentId?: string | null
+}
+
+export interface ItemCategoryInput {
+  name: string
+  parentId?: string | null
+}
+
+function normalizeCategoryRecord(
+  entry: unknown,
+  fallbackIndex = 0,
+): ItemCategoryRecord | null {
+  if (typeof entry === "string") {
+    const trimmed = entry.trim()
+    if (!trimmed) return null
+    return {
+      id: trimmed,
+      name: trimmed,
+      fullPath: trimmed,
+    }
+  }
+
+  if (!entry || typeof entry !== "object") {
+    return null
+  }
+
+  const record = entry as Record<string, unknown>
+  const name =
+    typeof record.name === "string"
+      ? record.name.trim()
+      : typeof record.fullPath === "string"
+        ? record.fullPath.trim()
+        : typeof record.categoryFullPath === "string"
+          ? record.categoryFullPath.trim()
+          : ""
+  const fullPath =
+    typeof record.fullPath === "string"
+      ? record.fullPath.trim()
+      : typeof record.categoryFullPath === "string"
+        ? record.categoryFullPath.trim()
+        : name
+
+  if (!name && !fullPath) {
+    return null
+  }
+
+  const id =
+    typeof record.id === "string" || typeof record.id === "number"
+      ? String(record.id)
+      : fullPath || name || `category-${fallbackIndex}`
+
+  return {
+    id,
+    name: name || fullPath,
+    fullPath: fullPath || name,
+    parentId:
+      typeof record.parentId === "string" || record.parentId === null
+        ? record.parentId
+        : undefined,
+  }
+}
+
+function unwrapCategoryList(payload: unknown): ItemCategoryRecord[] {
+  const rawList = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === "object" &&
+        "data" in payload &&
+        Array.isArray((payload as { data: unknown }).data)
+      ? (payload as { data: unknown[] }).data
+      : []
+
+  return rawList
+    .map((entry, index) => normalizeCategoryRecord(entry, index))
+    .filter((item): item is ItemCategoryRecord => item !== null)
+}
+
+function unwrapCategoryRecord(
+  payload: unknown,
+  fallbackName?: string,
+): ItemCategoryRecord {
+  const candidate =
+    payload &&
+    typeof payload === "object" &&
+    "data" in payload &&
+    (payload as { data: unknown }).data
+      ? (payload as { data: unknown }).data
+      : payload
+
+  const normalized = normalizeCategoryRecord(candidate)
+  if (normalized) {
+    return normalized
+  }
+
+  if (fallbackName) {
+    return {
+      id: fallbackName,
+      name: fallbackName,
+      fullPath: fallbackName,
+    }
+  }
+
+  throw new Error("Invalid category response from server")
+}
+
+export interface GenerateItemUpcResponse {
+  upc: string
+}
 
 class ItemService {
   listItems = async (
@@ -89,37 +211,74 @@ class ItemService {
     return response.data
   }
 
-  listItemCategories = async (): Promise<unknown> => {
+  getItemByUpc = async (upc: string): Promise<ItemApiRecord> => {
+    const response = await apiInstance.get<
+      ItemApiRecord | { data: ItemApiRecord }
+    >(`/items/upc/${encodeURIComponent(upc)}`)
+    const payload = response.data
+    if ("data" in payload && payload.data && typeof payload.data === "object") {
+      return payload.data
+    }
+    return payload as ItemApiRecord
+  }
+
+  generateItemUpc = async (): Promise<GenerateItemUpcResponse> => {
+    const response = await apiInstance.post<
+      GenerateItemUpcResponse | { data?: { upc?: string } } | string
+    >("/items/generate-upc")
+    const payload = response.data
+    if (typeof payload === "string") {
+      return { upc: payload }
+    }
+    if ("upc" in payload && typeof payload.upc === "string") {
+      return { upc: payload.upc }
+    }
+    if (
+      "data" in payload &&
+      payload.data &&
+      typeof payload.data.upc === "string"
+    ) {
+      return { upc: payload.data.upc }
+    }
+    throw new Error("Invalid UPC response from server")
+  }
+
+  listItemCategories = async (): Promise<ItemCategoryRecord[]> => {
     const response = await apiInstance.get<unknown>("/categories")
-    return response.data
+    return unwrapCategoryList(response.data)
   }
 
   createItemCategory = async (
     categoryData: ItemCategoryInput,
-  ): Promise<unknown> => {
-    const response = await apiInstance.post<unknown>(
-      "/categories",
-      categoryData,
-    )
-    return response.data
+  ): Promise<ItemCategoryRecord> => {
+    const payload: Record<string, unknown> = {
+      name: categoryData.name.trim(),
+    }
+    if (categoryData.parentId) {
+      payload.parentId = categoryData.parentId
+    }
+    const response = await apiInstance.post<unknown>("/categories", payload)
+    return unwrapCategoryRecord(response.data, categoryData.name.trim())
   }
 
-  getItemCategoryById = async (categoryId: string): Promise<unknown> => {
+  getItemCategoryById = async (
+    categoryId: string,
+  ): Promise<ItemCategoryRecord> => {
     const response = await apiInstance.get<unknown>(
       `/categories/${categoryId}`,
     )
-    return response.data
+    return unwrapCategoryRecord(response.data)
   }
 
   updateItemCategory = async (
     categoryId: string,
-    categoryData: ItemCategoryInput,
-  ): Promise<unknown> => {
+    categoryData: Partial<ItemCategoryInput>,
+  ): Promise<ItemCategoryRecord> => {
     const response = await apiInstance.patch<unknown>(
       `/categories/${categoryId}`,
       categoryData,
     )
-    return response.data
+    return unwrapCategoryRecord(response.data, categoryData.name?.trim())
   }
 
   deleteItemCategory = async (categoryId: string): Promise<void> => {

@@ -27,6 +27,23 @@ export interface SalesChartSeriesData {
   data: SalesChartPoint[]
 }
 
+export interface StockAlertItem {
+  id: string
+  name: string
+  upc: string | null
+  categoryFullPath: string
+  quantity: number
+  lowStockThreshold: number
+  imageUrl: string | null
+  status: "out_of_stock" | "low_stock"
+}
+
+export interface DashboardStockAlerts {
+  outOfStockCount: number
+  lowStockCount: number
+  items: StockAlertItem[]
+}
+
 class DashboardService {
   async getDashboardKPISummaryCards(): Promise<DashboardKPISummaryCards> {
     const res = await apiInstance.get("/dashboard/summary")
@@ -39,6 +56,13 @@ class DashboardService {
     const res = await apiInstance.get("/dashboard/sales-chart", {
       params: { period },
     })
+    return res.data
+  }
+
+  async getStockAlerts(): Promise<DashboardStockAlerts> {
+    const res = await apiInstance.get<DashboardStockAlerts>(
+      "/dashboard/stock-alerts",
+    )
     return res.data
   }
 }
