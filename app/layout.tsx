@@ -5,6 +5,7 @@ import {
   Inter,
   Kantumruy_Pro,
   Koulen,
+  Moul,
 } from "next/font/google";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -20,6 +21,13 @@ const kantumruyPro = Kantumruy_Pro({
 
 const koulen = Koulen({
   variable: "--font-koulen",
+  weight: "400",
+  subsets: ["khmer", "latin"],
+  display: "swap",
+});
+
+const moul = Moul({
+  variable: "--font-moul",
   weight: "400",
   subsets: ["khmer", "latin"],
   display: "swap",
@@ -52,7 +60,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="km"
-      className={`${kantumruyPro.variable} ${koulen.variable} ${googleSans.variable} ${inter.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${kantumruyPro.variable} ${koulen.variable} ${moul.variable} ${googleSans.variable} ${inter.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <AppSettingsProvider>

@@ -3,6 +3,10 @@
 import * as React from "react"
 
 import {
+  settingsService,
+  type SyncExchangeRateResponse,
+} from "@/src/shared/apis/services/settings.service"
+import {
   ENGLISH_FONT_VARS,
   KHMER_FONT_VARS,
   TRANSLATIONS,
@@ -11,6 +15,7 @@ import {
   type Locale,
   type TranslationDictionary,
 } from "@/src/shared/i18n/translations"
+import tokenStorage, { isTokenExpired } from "@/src/shared/utils/token"
 
 const STORAGE_KEY = "ekran_pos_store_settings_v1"
 
@@ -31,6 +36,12 @@ export const FONT_SIZE_BOUNDS = {
   baseMaxLimit: 24,
 } as const
 
+export const KHR_RATE_BOUNDS = {
+  min: 1000,
+  max: 10000,
+  defaultRate: 4100,
+} as const
+
 export interface StoreSettingsState {
   locale: Locale
   khmerFont: KhmerFontId
@@ -44,6 +55,9 @@ export interface StoreSettingsState {
   fontSize: number
   maxFontSize: number
   borderRadius: RadiusPreset
+  khrRate: number
+  khrRateSource: string
+  khrRateUpdatedAt: string | null
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettingsState = {
@@ -59,6 +73,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettingsState = {
   fontSize: 16,
   maxFontSize: 20,
   borderRadius: "default",
+  khrRate: KHR_RATE_BOUNDS.defaultRate,
+  khrRateSource: "manual",
+  khrRateUpdatedAt: null,
 }
 
 const DEFAULT_SNAPSHOT = JSON.stringify(DEFAULT_STORE_SETTINGS)
@@ -77,6 +94,9 @@ interface AppSettingsContextValue extends StoreSettingsState {
   setFontSize: (size: number) => void
   setMaxFontSize: (size: number) => void
   setBorderRadius: (radius: RadiusPreset) => void
+  setKhrRate: (rate: number) => void
+  saveKhrRate: (rate: number) => Promise<number>
+  syncExchangeRate: () => Promise<SyncExchangeRateResponse>
   resetSettings: () => void
 }
 
@@ -200,6 +220,21 @@ function parseSettings(raw: string): StoreSettingsState {
         ? parsed.borderRadius
         : DEFAULT_STORE_SETTINGS.borderRadius
 
+    const khrRate = clampNumber(
+      parsed.khrRate,
+      DEFAULT_STORE_SETTINGS.khrRate,
+      KHR_RATE_BOUNDS.min,
+      KHR_RATE_BOUNDS.max
+    )
+    const khrRateSource =
+      typeof parsed.khrRateSource === "string" && parsed.khrRateSource.trim()
+        ? parsed.khrRateSource.trim()
+        : DEFAULT_STORE_SETTINGS.khrRateSource
+    const khrRateUpdatedAt =
+      typeof parsed.khrRateUpdatedAt === "string"
+        ? parsed.khrRateUpdatedAt
+        : null
+
     return {
       locale,
       khmerFont,
@@ -213,6 +248,9 @@ function parseSettings(raw: string): StoreSettingsState {
       fontSize,
       maxFontSize,
       borderRadius,
+      khrRate,
+      khrRateSource,
+      khrRateUpdatedAt,
     }
   } catch {
     return DEFAULT_STORE_SETTINGS
@@ -430,12 +468,112 @@ export function AppSettingsProvider({
     [settings]
   )
 
+  // Sync saved KHR exchange rate from pos-api when authenticated
+  React.useEffect(() => {
+    let active = true
+    const hydrateRemoteSettings = async () => {
+      try {
+        const token = await tokenStorage.getAccessToken()
+        if (!token || isTokenExpired(token)) return
+        const remote = await settingsService.getSettings()
+        if (!active) return
+        const remoteRate = clampNumber(
+          remote.khrRate,
+          DEFAULT_STORE_SETTINGS.khrRate,
+          KHR_RATE_BOUNDS.min,
+          KHR_RATE_BOUNDS.max
+        )
+        const current = parseSettings(getSnapshot())
+        if (
+          remoteRate !== current.khrRate ||
+          (remote.updatedAt && remote.updatedAt !== current.khrRateUpdatedAt)
+        ) {
+          writeSettings({
+            ...current,
+            khrRate: remoteRate,
+            khrRateUpdatedAt: remote.updatedAt ?? current.khrRateUpdatedAt,
+          })
+        }
+      } catch {
+        // Ignore network/auth errors and keep local cached rate as fallback
+      }
+    }
+    void hydrateRemoteSettings()
+    return () => {
+      active = false
+    }
+  }, [])
+
   const setBorderRadius = React.useCallback(
     (borderRadius: RadiusPreset) => {
       writeSettings({ ...settings, borderRadius })
     },
     [settings]
   )
+
+  const setKhrRate = React.useCallback(
+    (rate: number) => {
+      const clamped = clampNumber(
+        rate,
+        settings.khrRate,
+        KHR_RATE_BOUNDS.min,
+        KHR_RATE_BOUNDS.max
+      )
+      writeSettings({
+        ...settings,
+        khrRate: clamped,
+        khrRateSource: "manual",
+        khrRateUpdatedAt: new Date().toISOString(),
+      })
+    },
+    [settings]
+  )
+
+  const saveKhrRate = React.useCallback(
+    async (rate: number): Promise<number> => {
+      const clamped = clampNumber(
+        rate,
+        settings.khrRate,
+        KHR_RATE_BOUNDS.min,
+        KHR_RATE_BOUNDS.max
+      )
+      const updated = await settingsService.updateSettings({ khrRate: clamped })
+      const savedRate = clampNumber(
+        updated.khrRate,
+        clamped,
+        KHR_RATE_BOUNDS.min,
+        KHR_RATE_BOUNDS.max
+      )
+      const latest = parseSettings(getSnapshot())
+      writeSettings({
+        ...latest,
+        khrRate: savedRate,
+        khrRateSource: "manual",
+        khrRateUpdatedAt: updated.updatedAt ?? new Date().toISOString(),
+      })
+      return savedRate
+    },
+    [settings.khrRate]
+  )
+
+  const syncExchangeRate = React.useCallback(async () => {
+    const result = await settingsService.syncExchangeRate()
+    const nextRate = clampNumber(
+      result.khrRate,
+      settings.khrRate,
+      KHR_RATE_BOUNDS.min,
+      KHR_RATE_BOUNDS.max
+    )
+    const latest = parseSettings(getSnapshot())
+    writeSettings({
+      ...latest,
+      khrRate: nextRate,
+      khrRateSource: result.synced ? result.source : latest.khrRateSource,
+      khrRateUpdatedAt:
+        result.settings?.updatedAt ?? new Date().toISOString(),
+    })
+    return result
+  }, [settings.khrRate])
 
   const resetSettings = React.useCallback(() => {
     writeSettings(DEFAULT_STORE_SETTINGS)
@@ -457,6 +595,9 @@ export function AppSettingsProvider({
       setFontSize,
       setMaxFontSize,
       setBorderRadius,
+      setKhrRate,
+      saveKhrRate,
+      syncExchangeRate,
       resetSettings,
     }),
     [
@@ -473,6 +614,9 @@ export function AppSettingsProvider({
       setFontSize,
       setMaxFontSize,
       setBorderRadius,
+      setKhrRate,
+      saveKhrRate,
+      syncExchangeRate,
       resetSettings,
     ]
   )

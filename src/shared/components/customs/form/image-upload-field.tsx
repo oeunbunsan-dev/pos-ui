@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { ImagePlus, Loader2, Trash2, Upload, User } from "lucide-react"
+import { Eye, ImagePlus, Loader2, Trash2, Upload, User } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -23,6 +23,7 @@ interface ImageUploadFieldProps {
   label?: string
   hint?: string
   disabled?: boolean
+  onPreview?: () => void
 }
 
 export function ImageUploadField({
@@ -33,6 +34,7 @@ export function ImageUploadField({
   label,
   hint = "PNG, JPG, WebP up to 5MB",
   disabled = false,
+  onPreview,
 }: ImageUploadFieldProps) {
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [isUploading, setIsUploading] = React.useState(false)
@@ -72,20 +74,34 @@ export function ImageUploadField({
         <button
           type="button"
           disabled={disabled || isUploading}
-          onClick={() => inputRef.current?.click()}
-          className={`relative flex shrink-0 items-center justify-center overflow-hidden border bg-muted/50 text-muted-foreground transition-colors hover:border-blue-500/50 hover:bg-muted disabled:pointer-events-none disabled:opacity-60 ${
+          onClick={() => {
+            if (previewUrl && onPreview) {
+              onPreview()
+            } else {
+              inputRef.current?.click()
+            }
+          }}
+          title={previewUrl && onPreview ? "Preview image" : undefined}
+          className={`group relative flex shrink-0 cursor-pointer items-center justify-center overflow-hidden border bg-muted/50 text-muted-foreground transition-colors hover:border-blue-500/50 hover:bg-muted disabled:pointer-events-none disabled:opacity-60 ${
             isAvatar ? "size-16 rounded-full" : "size-16 rounded-lg"
           }`}
         >
           {isUploading ? (
             <Loader2 className="size-5 animate-spin text-blue-600" />
           ) : previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={previewUrl}
-              alt={label ?? "Uploaded preview"}
-              className="size-full object-cover"
-            />
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewUrl}
+                alt={label ?? "Uploaded preview"}
+                className="size-full object-cover"
+              />
+              {onPreview && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                  <Eye className="size-4" />
+                </span>
+              )}
+            </>
           ) : isAvatar ? (
             <User className="size-6" />
           ) : (

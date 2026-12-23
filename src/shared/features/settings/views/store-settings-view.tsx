@@ -1,15 +1,19 @@
 "use client"
 
+import * as React from "react"
 import {
   ALargeSmall,
+  ArrowLeftRight,
   Check,
   Globe,
+  Loader2,
   Minus,
   Monitor,
   Moon,
   Paintbrush,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Sun,
@@ -25,10 +29,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
+import { toast } from "@/components/ui/toast"
 import {
   ENGLISH_FONT_VARS,
   KHMER_FONT_VARS,
@@ -39,10 +45,13 @@ import {
 import {
   DEFAULT_STORE_SETTINGS,
   FONT_SIZE_BOUNDS,
+  KHR_RATE_BOUNDS,
   useAppSettings,
   type RadiusPreset,
   type ThemeMode,
 } from "@/src/shared/providers/app-settings-provider"
+
+const KHR_RATE_PRESETS = [4000, 4050, 4100, 4150] as const
 
 const SIDEBAR_BG_PRESETS = [
   { name: "Midnight Slate", color: "#121826", isDefault: true },
@@ -82,6 +91,8 @@ export function StoreSettingsView() {
     fontSize,
     maxFontSize,
     borderRadius,
+    khrRate,
+    khrRateSource,
     t,
     setLocale,
     setKhmerFont,
@@ -95,8 +106,88 @@ export function StoreSettingsView() {
     setFontSize,
     setMaxFontSize,
     setBorderRadius,
+    saveKhrRate,
+    syncExchangeRate,
     resetSettings,
   } = useAppSettings()
+
+  const [manualRateDraft, setManualRateDraft] = React.useState<string | null>(
+    null
+  )
+  const [isSyncingRate, setIsSyncingRate] = React.useState(false)
+  const [isSavingRate, setIsSavingRate] = React.useState(false)
+  const [rateError, setRateError] = React.useState("")
+  const manualRateInputRef = React.useRef<HTMLInputElement | null>(null)
+  const manualRateInput = manualRateDraft ?? String(khrRate)
+
+  const handleSyncExchangeRate = async () => {
+    if (isSyncingRate || isSavingRate) return
+    setRateError("")
+    setIsSyncingRate(true)
+    try {
+      const result = await syncExchangeRate()
+      setManualRateDraft(null)
+      if (result.synced) {
+        toast.add({
+          type: "success",
+          title: t.settings.exchangeRate.syncedSuccess,
+          description: `$1.00 = ${result.khrRate.toLocaleString()} ៛ (${result.source})`,
+        })
+      } else {
+        toast.add({
+          type: "warning",
+          title: t.settings.exchangeRate.syncFallbackTitle,
+          description: t.settings.exchangeRate.syncFallbackDesc,
+        })
+        manualRateInputRef.current?.focus()
+        manualRateInputRef.current?.select()
+      }
+    } catch {
+      toast.add({
+        type: "warning",
+        title: t.settings.exchangeRate.syncFallbackTitle,
+        description: t.settings.exchangeRate.syncFallbackDesc,
+      })
+      manualRateInputRef.current?.focus()
+      manualRateInputRef.current?.select()
+    } finally {
+      setIsSyncingRate(false)
+    }
+  }
+
+  const handleSaveManualRate = async (explicitRate?: number) => {
+    if (isSavingRate || isSyncingRate) return
+    const parsed =
+      explicitRate !== undefined
+        ? explicitRate
+        : Number.parseInt(manualRateInput.trim(), 10)
+    if (
+      Number.isNaN(parsed) ||
+      parsed < KHR_RATE_BOUNDS.min ||
+      parsed > KHR_RATE_BOUNDS.max
+    ) {
+      setRateError(t.settings.exchangeRate.invalidRange)
+      return
+    }
+    setRateError("")
+    setIsSavingRate(true)
+    try {
+      const saved = await saveKhrRate(parsed)
+      setManualRateDraft(null)
+      toast.add({
+        type: "success",
+        title: t.settings.exchangeRate.savedSuccess,
+        description: `$1.00 = ${saved.toLocaleString()} ៛`,
+      })
+    } catch {
+      toast.add({
+        type: "error",
+        title: t.settings.exchangeRate.saveError,
+      })
+    } finally {
+      setIsSavingRate(false)
+    }
+  }
 
   const isDefault =
     locale === DEFAULT_STORE_SETTINGS.locale &&
@@ -252,6 +343,154 @@ export function StoreSettingsView() {
           </Button>
         </div>
       </div>
+
+      {/* Exchange Rate (USD -> KHR) Card */}
+      <Card className="shadow-xs">
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/15 dark:text-emerald-400">
+                <ArrowLeftRight className="size-4.5" />
+              </div>
+              <div>
+                <CardTitle className="text-base">
+                  {t.settings.exchangeRate.cardTitle}
+                </CardTitle>
+                <CardDescription>
+                  {t.settings.exchangeRate.cardDesc}
+                </CardDescription>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSyncingRate || isSavingRate}
+              onClick={() => void handleSyncExchangeRate()}
+              className="shrink-0 gap-1.5"
+            >
+              <RefreshCw
+                className={`size-3.5 ${isSyncingRate ? "animate-spin" : ""}`}
+              />
+              <span>
+                {isSyncingRate
+                  ? t.settings.exchangeRate.syncingButton
+                  : t.settings.exchangeRate.syncButton}
+              </span>
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3">
+            <div className="space-y-0.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t.settings.exchangeRate.currentRateLabel}
+              </p>
+              <p className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+                $1.00 = {khrRate.toLocaleString()} ៛
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge
+                variant="secondary"
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
+              >
+                $10.00 = {(khrRate * 10).toLocaleString()} ៛
+              </Badge>
+              <Badge
+                variant="outline"
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+              >
+                {khrRateSource === "manual"
+                  ? t.settings.exchangeRate.sourceManual
+                  : `${t.settings.exchangeRate.sourceSynced} · ${khrRateSource}`}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="manual-khr-rate" className="text-sm font-medium">
+              {t.settings.exchangeRate.manualInputLabel}
+            </Label>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <Input
+                  ref={manualRateInputRef}
+                  id="manual-khr-rate"
+                  type="number"
+                  min={KHR_RATE_BOUNDS.min}
+                  max={KHR_RATE_BOUNDS.max}
+                  step={1}
+                  value={manualRateInput}
+                  onChange={(e) => {
+                    setManualRateDraft(e.target.value)
+                    if (rateError) setRateError("")
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      void handleSaveManualRate()
+                    }
+                  }}
+                  className="pr-10 tabular-nums"
+                  disabled={isSavingRate || isSyncingRate}
+                />
+                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-medium text-muted-foreground">
+                  ៛
+                </span>
+              </div>
+              <Button
+                type="button"
+                disabled={isSavingRate || isSyncingRate}
+                onClick={() => void handleSaveManualRate()}
+                className="shrink-0 gap-1.5 bg-blue-600 text-white hover:bg-blue-700"
+              >
+                {isSavingRate ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Check className="size-3.5" />
+                )}
+                <span>
+                  {isSavingRate
+                    ? t.settings.exchangeRate.savingButton
+                    : t.settings.exchangeRate.saveButton}
+                </span>
+              </Button>
+            </div>
+            {rateError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {rateError}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t.settings.exchangeRate.manualInputHint}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              {t.settings.exchangeRate.presetsLabel}:
+            </span>
+            {KHR_RATE_PRESETS.map((preset) => (
+              <Button
+                key={preset}
+                type="button"
+                variant={khrRate === preset ? "default" : "outline"}
+                size="xs"
+                disabled={isSavingRate || isSyncingRate}
+                onClick={() => {
+                  setManualRateDraft(String(preset))
+                  void handleSaveManualRate(preset)
+                }}
+                className="rounded-full tabular-nums"
+              >
+                {preset.toLocaleString()} ៛
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Sidebar Customization Card */}
       <Card className="shadow-xs">

@@ -16,8 +16,11 @@ import {
   Receipt,
   Search,
   ShoppingCart,
+  Tag,
   Trash2,
   User,
+  UserPlus,
+  X,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -38,21 +41,33 @@ import {
   isLikelyBarcode,
   useBarcodeScanner,
 } from "@/hooks/use-barcode-scanner"
+import { authService } from "@/src/shared/apis/services/auth.service"
 import { customerService } from "@/src/shared/apis/services/customer.service"
 import type { CustomerApiRecord } from "@/src/shared/apis/services/customer.service"
 import { itemService } from "@/src/shared/apis/services/item.service"
 import type { ItemApiRecord } from "@/src/shared/apis/services/item.service"
+import { formatStockBreakdown } from "@/src/shared/features/items/utils/stock-breakdown"
 import { saleService } from "@/src/shared/apis/services/sale.service"
 import type { SaleApiRecord } from "@/src/shared/apis/services/sale.service"
 import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
+import {
+  CustomerFormDialog,
+  type CustomerFormValues,
+} from "@/src/shared/features/customer/components/customer-form-dialog"
 import { SaleReceiptDialog } from "@/src/shared/features/sales/components/sale-receipt-dialog"
 import {
+  computeCartLinePricing,
   formatKhr,
+  formatKhrAmount,
   formatUsd,
+  toKhrAmount,
   type CartLine,
   type CompletedSale,
+  type LineDiscountType,
   type PaymentMethod,
   type SaleCatalogItem,
+  type SaleCurrency,
+  type SaleItemUnit,
 } from "@/src/shared/features/sales/data/sale-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 import { formatApiError } from "@/src/shared/utils/api-error"
@@ -76,6 +91,7 @@ const ACCENT_BOX: Record<SaleCatalogItem["accent"], string> = {
 
 const DISCOUNT_PRESETS = [0, 5, 10, 15] as const
 const QUICK_CASH_AMOUNTS = [10, 20, 50, 100] as const
+const QUICK_CASH_AMOUNTS_KHR = [5000, 10000, 20000, 50000, 100000] as const
 const CATALOG_PAGE_SIZE = 12
 
 type PageToken = number | "ellipsis-left" | "ellipsis-right"
@@ -106,6 +122,23 @@ interface SaleCustomerOption {
   id: string
   name: string
   phoneNumber: string
+  address: string
+  debtBalance: number
+}
+
+function makeLineKey(itemId: string, unitId: string | null): string {
+  return `${itemId}::${unitId ?? "base"}`
+}
+
+function getDefaultSaleUnit(item: SaleCatalogItem): SaleItemUnit | null {
+  const units = item.units ?? []
+  if (units.length === 0) return null
+  return (
+    units.find((u) => u.isDefaultSale) ??
+    units.find((u) => u.isBaseUnit) ??
+    units[0] ??
+    null
+  )
 }
 
 function mapItemToCatalog(
@@ -113,87 +146,170 @@ function mapItemToCatalog(
   index: number,
 ): SaleCatalogItem {
   const parsedPrice = Number(record.sellingPrice)
+  const mappedUnits: SaleItemUnit[] = (record.units ?? []).map((u) => ({
+    id: u.id,
+    unitName: u.unitName,
+    conversionFactor: u.conversionFactor,
+    barcode: u.barcode ?? null,
+    costPrice: Number(u.costPrice) || 0,
+    sellingPrice: Number(u.sellingPrice) || 0,
+    isBaseUnit: u.isBaseUnit,
+    isDefaultSale: u.isDefaultSale,
+    isDefaultReceive: u.isDefaultReceive,
+  }))
   return {
     id: record.id,
     name: record.name,
     upc: record.upc ?? "",
     category: record.categoryFullPath,
+    baseUnit: record.baseUnit ?? "pcs",
     price: Number.isNaN(parsedPrice) ? 0 : parsedPrice,
     stock: record.quantity,
     lowStockThreshold: record.lowStockThreshold ?? 5,
     imageUrl: record.imageUrl ?? null,
     accent: ACCENTS[index % ACCENTS.length],
+    units: mappedUnits,
   }
 }
 
 function mapCustomerOption(record: CustomerApiRecord): SaleCustomerOption {
+  const addressParts = [record.address1, record.location]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+  const parsedDebt = Number(record.debtBalance ?? 0)
   return {
     id: record.id,
     name: record.name,
     phoneNumber: record.phoneNumber ?? "",
+    address: addressParts.join(", "),
+    debtBalance: Number.isNaN(parsedDebt) ? 0 : Math.max(0, parsedDebt),
   }
 }
 
 function mapSaleResponseToReceipt(
   record: SaleApiRecord,
   fallbackCart: CartLine[],
-  fallbackCustomerName: string,
+  fallbackCustomer: { name: string; address: string; phone: string },
+  fallbackKhrRate: number,
+  sellerName?: string,
 ): CompletedSale {
   const createdDate = record.createdAt ? new Date(record.createdAt) : new Date()
   const formattedDate = Number.isNaN(createdDate.getTime())
     ? new Date().toLocaleString("en-US", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
     : createdDate.toLocaleString("en-US", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
 
   const cartItemMap = new Map(fallbackCart.map((line) => [line.item.id, line.item]))
   const lines: CartLine[] =
     record.lines && record.lines.length > 0
       ? record.lines.map((line, idx) => {
-          const existing = cartItemMap.get(line.itemId)
-          const unitPrice = Number(line.unitPrice)
-          return {
-            item: existing ?? {
-              id: line.itemId,
-              name: line.itemName,
-              upc: "",
-              category: "",
-              price: Number.isNaN(unitPrice) ? 0 : unitPrice,
-              stock: null,
-              accent: ACCENTS[idx % ACCENTS.length],
-            },
-            quantity: line.quantity,
-          }
-        })
+        const existing = cartItemMap.get(line.itemId)
+        const unitPrice = Number(line.unitPrice)
+        const safePrice = Number.isNaN(unitPrice) ? 0 : unitPrice
+        const unitId = line.itemUnitId ?? null
+        const parsedDiscVal = Number(line.discountValue ?? 0)
+        const parsedDiscAmt = Number(line.discountAmount ?? 0)
+        return {
+          lineKey: `${line.id}-${idx}`,
+          item: existing ?? {
+            id: line.itemId,
+            name: line.itemName,
+            upc: "",
+            category: "",
+            baseUnit: line.unitName ?? "pcs",
+            price: safePrice,
+            stock: null,
+            accent: ACCENTS[idx % ACCENTS.length],
+          },
+          unitId,
+          unitName: line.unitName ?? existing?.baseUnit ?? "pcs",
+          conversionFactor: line.conversionFactor ?? 1,
+          unitPrice: safePrice,
+          quantity: line.quantity,
+          discountType: line.discountType === "amount" ? "amount" : "percent",
+          discountValue: Number.isFinite(parsedDiscVal) ? parsedDiscVal : 0,
+          discountAmount: Number.isFinite(parsedDiscAmt) ? parsedDiscAmt : 0,
+        }
+      })
       : fallbackCart
+
+  const computedSubtotal = lines.reduce(
+    (sum, line) => sum + computeCartLinePricing(line).netTotal,
+    0,
+  )
+  const parsedSubtotal = Number(record.subtotal)
+  const safeSubtotal = Number.isFinite(parsedSubtotal)
+    ? parsedSubtotal
+    : computedSubtotal
+  const parsedDiscountPct = Number(record.discountPercent)
+  const safeDiscountPct = Number.isFinite(parsedDiscountPct)
+    ? parsedDiscountPct
+    : 0
+  const parsedDiscountAmt = Number(record.discountAmount)
+  const safeDiscountAmt = Number.isFinite(parsedDiscountAmt)
+    ? parsedDiscountAmt
+    : (safeSubtotal * safeDiscountPct) / 100
+  const parsedTotal = Number(record.total)
+  const safeTotal = Number.isFinite(parsedTotal)
+    ? parsedTotal
+    : Math.max(0, safeSubtotal - safeDiscountAmt)
+  const parsedPreviousDebt = Number(record.previousDebt ?? 0)
+  const safePreviousDebt = Number.isFinite(parsedPreviousDebt)
+    ? parsedPreviousDebt
+    : 0
+  const parsedTotalDebt = Number(record.totalDebt)
+  const safeTotalDebt =
+    record.totalDebt !== undefined && Number.isFinite(parsedTotalDebt)
+      ? parsedTotalDebt
+      : safeTotal + safePreviousDebt
+  const parsedPaid = Number(record.paid)
+  const safePaid = Number.isFinite(parsedPaid) ? parsedPaid : safeTotal
+  const parsedRemainingDebt = Number(record.remainingDebt)
+  const safeRemainingDebt =
+    record.remainingDebt !== undefined && Number.isFinite(parsedRemainingDebt)
+      ? parsedRemainingDebt
+      : Math.max(0, safeTotalDebt - safePaid)
+  const parsedChange = Number(record.change)
+  const safeChange = Number.isFinite(parsedChange)
+    ? parsedChange
+    : Math.max(0, safePaid - safeTotalDebt)
 
   return {
     invoiceNo: record.invoiceNo,
     date: formattedDate,
-    customerName: record.customerName || fallbackCustomerName,
+    createdAt: record.createdAt,
+    customerName: record.customerName || fallbackCustomer.name,
+    customerAddress: fallbackCustomer.address,
+    customerPhone: fallbackCustomer.phone,
+    sellerName: record.employeeName || sellerName,
     paymentMethod: record.paymentMethod,
     lines,
-    subtotal: Number(record.subtotal) || 0,
-    discountPercent: Number(record.discountPercent) || 0,
-    discountAmount: Number(record.discountAmount) || 0,
-    total: Number(record.total) || 0,
-    paid: Number(record.paid) || 0,
-    change: Number(record.change) || 0,
+    subtotal: safeSubtotal,
+    discountPercent: safeDiscountPct,
+    discountAmount: safeDiscountAmt,
+    total: safeTotal,
+    previousDebt: safePreviousDebt,
+    totalDebt: safeTotalDebt,
+    remainingDebt: safeRemainingDebt,
+    khrRate: record.khrRate ?? fallbackKhrRate,
+    paid: safePaid,
+    change: safeChange,
   }
 }
 
 export function SaleView() {
-  const { t } = useAppSettings()
+  const { t, khrRate } = useAppSettings()
 
   const [catalog, setCatalog] = React.useState<SaleCatalogItem[]>([])
   const [catalogTotal, setCatalogTotal] = React.useState(0)
@@ -213,12 +329,36 @@ export function SaleView() {
   const [cart, setCart] = React.useState<CartLine[]>([])
   const [customerId, setCustomerId] = React.useState<string>("walk-in")
   const [discountPercent, setDiscountPercent] = React.useState<number>(0)
+  const [openDiscountLineKey, setOpenDiscountLineKey] = React.useState<
+    string | null
+  >(null)
   const [paymentMethod, setPaymentMethod] =
     React.useState<PaymentMethod>("cash")
-  const [amountReceived, setAmountReceived] = React.useState<string>("")
+  const [currency, setCurrency] = React.useState<SaleCurrency>("usd")
+  const [amountReceivedUsd, setAmountReceivedUsd] = React.useState<string>("")
+  const [amountReceivedKhr, setAmountReceivedKhr] = React.useState<string>("")
   const [completedSale, setCompletedSale] =
     React.useState<CompletedSale | null>(null)
   const [receiptOpen, setReceiptOpen] = React.useState(false)
+  const [createCustomerOpen, setCreateCustomerOpen] = React.useState(false)
+  const [sellerName, setSellerName] = React.useState<string>("")
+
+  React.useEffect(() => {
+    let active = true
+    authService
+      .getMe()
+      .then((me) => {
+        if (active && me?.name) {
+          setSellerName(me.name)
+        }
+      })
+      .catch(() => {
+        // Ignore if unauthenticated; invoice falls back to default seller name
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const searchInputRef = React.useRef<HTMLInputElement | null>(null)
   const scanAutoSubmitTimerRef = React.useRef<ReturnType<
@@ -228,10 +368,10 @@ export function SaleView() {
   const rapidInputCountRef = React.useRef<number>(0)
 
   React.useEffect(() => {
-    if (!receiptOpen) {
+    if (!receiptOpen && !createCustomerOpen) {
       searchInputRef.current?.focus({ preventScroll: true })
     }
-  }, [receiptOpen])
+  }, [receiptOpen, createCustomerOpen])
 
   React.useEffect(() => {
     return () => {
@@ -242,7 +382,7 @@ export function SaleView() {
   }, [])
 
   React.useEffect(() => {
-    if (receiptOpen) return
+    if (receiptOpen || createCustomerOpen) return
 
     const handlePointerUp = (event: PointerEvent) => {
       const target = event.target
@@ -272,7 +412,7 @@ export function SaleView() {
     return () => {
       document.removeEventListener("pointerup", handlePointerUp)
     }
-  }, [receiptOpen])
+  }, [receiptOpen, createCustomerOpen])
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -306,7 +446,7 @@ export function SaleView() {
     return () => {
       isCurrentRequest = false
     }
-  }, [])
+  }, [refreshKey])
 
   React.useEffect(() => {
     let isCurrentRequest = true
@@ -374,7 +514,7 @@ export function SaleView() {
     return () => {
       isCurrentRequest = false
     }
-  }, [])
+  }, [refreshKey])
 
   const categories = React.useMemo(
     () =>
@@ -411,10 +551,27 @@ export function SaleView() {
     })
   }, [catalog, searchQuery, selectedCategory])
 
+  const cartBaseQtyMap = React.useMemo(() => {
+    const map = new Map<string, number>()
+    for (const line of cart) {
+      const prev = map.get(line.item.id) ?? 0
+      map.set(line.item.id, prev + line.quantity * line.conversionFactor)
+    }
+    return map
+  }, [cart])
+
   const cartQtyMap = React.useMemo(() => {
     const map = new Map<string, number>()
     for (const line of cart) {
-      map.set(line.item.id, line.quantity)
+      map.set(line.item.id, (map.get(line.item.id) ?? 0) + line.quantity)
+    }
+    return map
+  }, [cart])
+
+  const cartLineQtyMap = React.useMemo(() => {
+    const map = new Map<string, number>()
+    for (const line of cart) {
+      map.set(line.lineKey, line.quantity)
     }
     return map
   }, [cart])
@@ -425,62 +582,231 @@ export function SaleView() {
   )
 
   const subtotal = React.useMemo(
-    () => cart.reduce((sum, line) => sum + line.item.price * line.quantity, 0),
+    () =>
+      cart.reduce(
+        (sum, line) => sum + computeCartLinePricing(line).netTotal,
+        0
+      ),
     [cart]
   )
 
+  const totalItemDiscountAmount = React.useMemo(
+    () =>
+      cart.reduce(
+        (sum, line) => sum + computeCartLinePricing(line).discountAmount,
+        0
+      ),
+    [cart]
+  )
+
+  const isRegisteredCustomer = customerId !== "walk-in"
+  const selectedCustomer = React.useMemo(() => {
+    if (customerId === "walk-in") {
+      return {
+        name: t.sales.walkInCustomer,
+        address: "",
+        phone: "",
+        debtBalance: 0,
+      }
+    }
+    const found = customers.find((c) => c.id === customerId)
+    return {
+      name: found?.name ?? t.sales.walkInCustomer,
+      address: found?.address ?? "",
+      phone: found?.phoneNumber ?? "",
+      debtBalance: found?.debtBalance ?? 0,
+    }
+  }, [customerId, customers, t.sales.walkInCustomer])
+
+  const isKhr = currency === "khr"
   const discountAmount = (subtotal * discountPercent) / 100
   const grandTotal = Math.max(0, subtotal - discountAmount)
+  const oldDebt = isRegisteredCustomer ? selectedCustomer.debtBalance : 0
+  const totalWithDebt = grandTotal + oldDebt
 
-  const parsedReceived = Number.parseFloat(amountReceived)
-  const effectivePaid =
-    paymentMethod === "cash"
-      ? Number.isNaN(parsedReceived)
-        ? 0
-        : parsedReceived
-      : grandTotal
+  const grandTotalKhr = toKhrAmount(grandTotal, khrRate)
+  const totalWithDebtKhr = toKhrAmount(totalWithDebt, khrRate)
 
-  const changeDue =
-    paymentMethod === "cash" ? Math.max(0, effectivePaid - grandTotal) : 0
+  const formatPrice = React.useCallback(
+    (usdAmount: number) =>
+      isKhr ? formatKhr(usdAmount, khrRate) : formatUsd(usdAmount),
+    [isKhr, khrRate]
+  )
+
+  const hasUsdInput = amountReceivedUsd.trim() !== ""
+  const hasKhrInput = amountReceivedKhr.trim() !== ""
+  const hasCustomPaid = hasUsdInput || hasKhrInput
+
+  const parsedReceivedUsd = Number.parseFloat(amountReceivedUsd)
+  const safeReceivedUsd =
+    hasUsdInput && !Number.isNaN(parsedReceivedUsd)
+      ? Math.max(0, parsedReceivedUsd)
+      : 0
+
+  const parsedReceivedKhr = Number.parseFloat(amountReceivedKhr)
+  const safeReceivedKhr =
+    hasKhrInput && !Number.isNaN(parsedReceivedKhr)
+      ? Math.max(0, parsedReceivedKhr)
+      : 0
+
+  const isMixedPayment =
+    hasUsdInput && hasKhrInput && safeReceivedUsd > 0 && safeReceivedKhr > 0
+
+  const remainingAfterUsd = Math.max(0, grandTotal - safeReceivedUsd)
+  const remainingAfterUsdKhr = toKhrAmount(remainingAfterUsd, khrRate)
+  const remainingDebtAfterUsd = Math.max(0, totalWithDebt - safeReceivedUsd)
+  const remainingDebtAfterUsdKhr = toKhrAmount(remainingDebtAfterUsd, khrRate)
+
+  const effectivePaidKhr = !hasCustomPaid
+    ? grandTotalKhr
+    : hasUsdInput && !hasKhrInput
+      ? toKhrAmount(safeReceivedUsd, khrRate)
+      : !hasUsdInput && hasKhrInput
+        ? Math.round(safeReceivedKhr)
+        : toKhrAmount(safeReceivedUsd, khrRate) + Math.round(safeReceivedKhr)
+
+  const effectivePaid = !hasCustomPaid
+    ? grandTotal
+    : hasUsdInput && !hasKhrInput
+      ? safeReceivedUsd
+      : !hasUsdInput && hasKhrInput
+        ? Math.round(safeReceivedKhr) === grandTotalKhr
+          ? grandTotal
+          : isRegisteredCustomer &&
+            oldDebt > 0 &&
+            Math.round(safeReceivedKhr) === totalWithDebtKhr
+            ? totalWithDebt
+            : Number((safeReceivedKhr / khrRate).toFixed(2))
+        : Math.round(safeReceivedKhr) === remainingAfterUsdKhr &&
+          safeReceivedUsd <= grandTotal
+          ? grandTotal
+          : isRegisteredCustomer &&
+            oldDebt > 0 &&
+            Math.round(safeReceivedKhr) === remainingDebtAfterUsdKhr &&
+            safeReceivedUsd <= totalWithDebt
+            ? totalWithDebt
+            : Number((safeReceivedUsd + safeReceivedKhr / khrRate).toFixed(2))
+
+  const shortfallUsd = hasCustomPaid
+    ? Math.max(0, Number((grandTotal - effectivePaid).toFixed(2)))
+    : 0
+  const shortfallKhr = hasCustomPaid ? toKhrAmount(shortfallUsd, khrRate) : 0
+
+  const remainingDebtDue = isRegisteredCustomer
+    ? Math.max(0, Number((totalWithDebt - effectivePaid).toFixed(2)))
+    : 0
+  const remainingDebtDueKhr = isRegisteredCustomer
+    ? Math.max(0, totalWithDebtKhr - effectivePaidKhr)
+    : 0
+
+  const isExactKhrOnly = !hasUsdInput && hasKhrInput
+  const changeDueKhr = isExactKhrOnly
+    ? Math.max(0, effectivePaidKhr - totalWithDebtKhr)
+    : toKhrAmount(Math.max(0, effectivePaid - totalWithDebt), khrRate)
+  const changeDue = isExactKhrOnly
+    ? changeDueKhr / khrRate
+    : Math.max(0, Number((effectivePaid - totalWithDebt).toFixed(2)))
 
   const canCheckout =
     cart.length > 0 &&
-    (paymentMethod !== "cash" ||
-      amountReceived.trim() === "" ||
-      effectivePaid >= grandTotal)
+    (isRegisteredCustomer ||
+      !hasCustomPaid ||
+      (isExactKhrOnly
+        ? effectivePaidKhr >= grandTotalKhr
+        : effectivePaid >= grandTotal))
 
-  const handleAddToCart = React.useCallback((item: SaleCatalogItem) => {
-    if (item.stock === 0) return
-    setCheckoutError("")
-    setCart((prev) => {
-      const existing = prev.find((line) => line.item.id === item.id)
-      if (existing) {
-        if (item.stock !== null && existing.quantity >= item.stock) {
+  const handleCurrencyChange = (nextCurrency: SaleCurrency) => {
+    if (nextCurrency === currency) return
+    setCurrency(nextCurrency)
+  }
+
+  const handleAddToCart = React.useCallback(
+    (
+      item: SaleCatalogItem,
+      explicitUnit?: SaleItemUnit | null,
+      addQty = 1
+    ) => {
+      if (item.stock === 0) return
+      const safeAddQty = Math.max(1, Math.floor(addQty))
+      const chosenUnit = explicitUnit ?? getDefaultSaleUnit(item)
+      const unitId = chosenUnit?.id ?? null
+      const unitName = chosenUnit?.unitName ?? item.baseUnit ?? "pcs"
+      const conversionFactor = chosenUnit?.conversionFactor ?? 1
+      const unitPrice = chosenUnit ? chosenUnit.sellingPrice : item.price
+      const lineKey = makeLineKey(item.id, unitId)
+
+      setCheckoutError("")
+      setCart((prev) => {
+        const currentBaseQty = prev
+          .filter((l) => l.item.id === item.id)
+          .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
+        if (
+          item.stock !== null &&
+          currentBaseQty + conversionFactor * safeAddQty > item.stock
+        ) {
+          toast.add({
+            type: "warning",
+            title: t.sales.barcodeOutOfStock,
+            description: `${item.name} (${unitName})`,
+          })
           return prev
         }
-        return prev.map((line) =>
-          line.item.id === item.id
-            ? { ...line, quantity: line.quantity + 1 }
-            : line
-        )
-      }
-      return [...prev, { item, quantity: 1 }]
-    })
-  }, [])
+
+        const existing = prev.find((line) => line.lineKey === lineKey)
+        if (existing) {
+          return prev.map((line) =>
+            line.lineKey === lineKey
+              ? { ...line, quantity: line.quantity + safeAddQty }
+              : line
+          )
+        }
+        return [
+          ...prev,
+          {
+            lineKey,
+            item,
+            unitId,
+            unitName,
+            conversionFactor,
+            unitPrice,
+            quantity: safeAddQty,
+          },
+        ]
+      })
+    },
+    [t.sales.barcodeOutOfStock]
+  )
 
   const handleBarcodeScan = React.useCallback(
-    async (code: string) => {
+    async (code: string, addQty = 1) => {
       const trimmed = code.trim()
       if (!trimmed) return
+      const safeAddQty = Math.max(1, Math.floor(addQty))
 
       try {
         const record = await itemService.getItemByUpc(trimmed)
         const scannedItem = mapItemToCatalog(record, 0)
-        const currentQty = cartQtyMap.get(scannedItem.id) ?? 0
+        const matchedUnit: SaleItemUnit | null = record.matchedUnit
+          ? {
+            id: record.matchedUnit.id,
+            unitName: record.matchedUnit.unitName,
+            conversionFactor: record.matchedUnit.conversionFactor,
+            barcode: record.matchedUnit.barcode ?? null,
+            costPrice: Number(record.matchedUnit.costPrice) || 0,
+            sellingPrice: Number(record.matchedUnit.sellingPrice) || 0,
+            isBaseUnit: record.matchedUnit.isBaseUnit,
+            isDefaultSale: record.matchedUnit.isDefaultSale,
+            isDefaultReceive: record.matchedUnit.isDefaultReceive,
+          }
+          : getDefaultSaleUnit(scannedItem)
+
+        const neededBase = (matchedUnit?.conversionFactor ?? 1) * safeAddQty
+        const currentBaseQty = cartBaseQtyMap.get(scannedItem.id) ?? 0
 
         if (
           scannedItem.stock === 0 ||
-          (scannedItem.stock !== null && currentQty >= scannedItem.stock)
+          (scannedItem.stock !== null &&
+            currentBaseQty + neededBase > scannedItem.stock)
         ) {
           toast.add({
             type: "warning",
@@ -490,11 +816,16 @@ export function SaleView() {
           return
         }
 
-        handleAddToCart(scannedItem)
+        handleAddToCart(scannedItem, matchedUnit, safeAddQty)
+        const displayPrice = matchedUnit
+          ? matchedUnit.sellingPrice
+          : scannedItem.price
+        const unitLabel = matchedUnit ? ` (${matchedUnit.unitName})` : ""
+        const qtyPrefix = safeAddQty > 1 ? `${safeAddQty}× ` : ""
         toast.add({
           type: "success",
-          title: scannedItem.name,
-          description: formatUsd(scannedItem.price),
+          title: `${qtyPrefix}${scannedItem.name}${unitLabel}`,
+          description: formatPrice(displayPrice * safeAddQty),
         })
       } catch (error) {
         console.error("Error looking up item by UPC:", error)
@@ -506,7 +837,8 @@ export function SaleView() {
       }
     },
     [
-      cartQtyMap,
+      cartBaseQtyMap,
+      formatPrice,
       handleAddToCart,
       t.sales.barcodeNotFound,
       t.sales.barcodeOutOfStock,
@@ -582,50 +914,183 @@ export function SaleView() {
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter") return
-    const query = searchQuery.trim()
-    if (!query) return
+    const rawQuery = searchQuery.trim()
+    if (!rawQuery) return
     e.preventDefault()
     clearScanAutoSubmit()
 
-    const exactBarcode = catalog.find(
-      (item) => item.upc.toLowerCase() === query.toLowerCase()
-    )
-    if (exactBarcode) {
-      const currentQty = cartQtyMap.get(exactBarcode.id) ?? 0
+    // Support multiplier prefix like "10*885123456" or "5x 885123456"
+    let multiplier = 1
+    let query = rawQuery
+    const multMatch = /^(\d{1,4})\s*[*xX]\s*(.+)$/.exec(rawQuery)
+    if (multMatch) {
+      const parsedMult = Number.parseInt(multMatch[1]!, 10)
+      if (Number.isFinite(parsedMult) && parsedMult >= 1) {
+        multiplier = parsedMult
+        query = multMatch[2]!.trim()
+      }
+    }
+    if (!query) return
+
+    const lowerQuery = query.toLowerCase()
+    let matchedCatalogItem: SaleCatalogItem | undefined
+    let matchedCatalogUnit: SaleItemUnit | null = null
+
+    for (const item of catalog) {
+      const unitMatch = item.units?.find(
+        (u) => u.barcode && u.barcode.toLowerCase() === lowerQuery
+      )
+      if (unitMatch) {
+        matchedCatalogItem = item
+        matchedCatalogUnit = unitMatch
+        break
+      }
+      if (item.upc.toLowerCase() === lowerQuery) {
+        matchedCatalogItem = item
+        matchedCatalogUnit = getDefaultSaleUnit(item)
+        break
+      }
+    }
+
+    if (matchedCatalogItem) {
+      const neededBase = (matchedCatalogUnit?.conversionFactor ?? 1) * multiplier
+      const currentBaseQty = cartBaseQtyMap.get(matchedCatalogItem.id) ?? 0
       if (
-        exactBarcode.stock === 0 ||
-        (exactBarcode.stock !== null && currentQty >= exactBarcode.stock)
+        matchedCatalogItem.stock === 0 ||
+        (matchedCatalogItem.stock !== null &&
+          currentBaseQty + neededBase > matchedCatalogItem.stock)
       ) {
         toast.add({
           type: "warning",
           title: t.sales.barcodeOutOfStock,
-          description: exactBarcode.name,
+          description: matchedCatalogItem.name,
         })
       } else {
-        handleAddToCart(exactBarcode)
+        handleAddToCart(matchedCatalogItem, matchedCatalogUnit, multiplier)
+        const unitPrice = matchedCatalogUnit
+          ? matchedCatalogUnit.sellingPrice
+          : matchedCatalogItem.price
+        const unitLabel = matchedCatalogUnit
+          ? ` (${matchedCatalogUnit.unitName})`
+          : ""
+        const qtyPrefix = multiplier > 1 ? `${multiplier}× ` : ""
         toast.add({
           type: "success",
-          title: exactBarcode.name,
-          description: formatUsd(exactBarcode.price),
+          title: `${qtyPrefix}${matchedCatalogItem.name}${unitLabel}`,
+          description: formatPrice(unitPrice * multiplier),
         })
       }
       setSearchQuery("")
       return
     }
 
-    void handleBarcodeScan(query)
+    void handleBarcodeScan(query, multiplier)
     setSearchQuery("")
   }
 
-  const handleUpdateQty = (itemId: string, delta: number) => {
+  const handleSetQty = (lineKey: string, nextQtyRaw: number) => {
+    setCheckoutError("")
+    const nextQty = Math.floor(nextQtyRaw)
+    if (!Number.isFinite(nextQty)) return
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((line) => line.lineKey !== lineKey))
+      return
+    }
+    setCart((prev) =>
+      prev.map((line) => {
+        if (line.lineKey !== lineKey) return line
+        if (line.item.stock !== null) {
+          const otherBaseQty = prev
+            .filter((l) => l.item.id === line.item.id && l.lineKey !== lineKey)
+            .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
+          const maxForLine = Math.floor(
+            Math.max(0, line.item.stock - otherBaseQty) / line.conversionFactor
+          )
+          if (nextQty > maxForLine) {
+            toast.add({
+              type: "warning",
+              title: t.sales.barcodeOutOfStock,
+              description: `${line.item.name} (${line.unitName}) — max ${maxForLine}`,
+            })
+            return maxForLine > 0 ? { ...line, quantity: maxForLine } : line
+          }
+        }
+        return { ...line, quantity: nextQty }
+      })
+    )
+  }
+
+  const handleConvertToLargerUnit = (
+    lineKey: string,
+    targetUnit: SaleItemUnit
+  ) => {
+    setCheckoutError("")
+    setCart((prev) => {
+      const source = prev.find((l) => l.lineKey === lineKey)
+      if (!source || targetUnit.conversionFactor <= source.conversionFactor) {
+        return prev
+      }
+      const totalSourceBase = source.quantity * source.conversionFactor
+      const fullTargetQty = Math.floor(
+        totalSourceBase / targetUnit.conversionFactor
+      )
+      if (fullTargetQty <= 0) return prev
+      const remainingBase = totalSourceBase % targetUnit.conversionFactor
+      const remainingSourceQty = Math.floor(
+        remainingBase / source.conversionFactor
+      )
+
+      const targetLineKey = makeLineKey(source.item.id, targetUnit.id)
+      const existingTarget = prev.find((l) => l.lineKey === targetLineKey)
+
+      const nextCart: CartLine[] = []
+      for (const line of prev) {
+        if (line.lineKey === lineKey) {
+          if (remainingSourceQty > 0) {
+            nextCart.push({ ...line, quantity: remainingSourceQty })
+          }
+        } else if (line.lineKey === targetLineKey) {
+          nextCart.push({ ...line, quantity: line.quantity + fullTargetQty })
+        } else {
+          nextCart.push(line)
+        }
+      }
+
+      if (!existingTarget) {
+        nextCart.push({
+          lineKey: targetLineKey,
+          item: source.item,
+          unitId: targetUnit.id,
+          unitName: targetUnit.unitName,
+          conversionFactor: targetUnit.conversionFactor,
+          unitPrice: targetUnit.sellingPrice,
+          quantity: fullTargetQty,
+        })
+      }
+
+      return nextCart
+    })
+  }
+
+  const handleUpdateQty = (lineKey: string, delta: number) => {
     setCheckoutError("")
     setCart((prev) =>
       prev
         .map((line) => {
-          if (line.item.id !== itemId) return line
+          if (line.lineKey !== lineKey) return line
           const nextQty = line.quantity + delta
-          if (line.item.stock !== null && nextQty > line.item.stock) {
-            return line
+          if (delta > 0 && line.item.stock !== null) {
+            const otherBaseQty = prev
+              .filter((l) => l.item.id === line.item.id && l.lineKey !== lineKey)
+              .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
+            if (otherBaseQty + nextQty * line.conversionFactor > line.item.stock) {
+              toast.add({
+                type: "warning",
+                title: t.sales.barcodeOutOfStock,
+                description: `${line.item.name} (${line.unitName})`,
+              })
+              return line
+            }
           }
           return { ...line, quantity: nextQty }
         })
@@ -633,34 +1098,109 @@ export function SaleView() {
     )
   }
 
-  const handleRemoveLine = (itemId: string) => {
+  const handleChangeLineUnit = (lineKey: string, nextUnitId: string) => {
     setCheckoutError("")
-    setCart((prev) => prev.filter((line) => line.item.id !== itemId))
+    setCart((prev) => {
+      const target = prev.find((l) => l.lineKey === lineKey)
+      if (!target) return prev
+      const nextUnit = target.item.units?.find((u) => u.id === nextUnitId)
+      if (!nextUnit) return prev
+
+      const nextLineKey = makeLineKey(target.item.id, nextUnit.id)
+      if (nextLineKey === lineKey) return prev
+
+      // Validate total base stock after switching unit
+      if (target.item.stock !== null) {
+        const otherBaseQty = prev
+          .filter((l) => l.item.id === target.item.id && l.lineKey !== lineKey)
+          .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
+        if (
+          otherBaseQty + target.quantity * nextUnit.conversionFactor >
+          target.item.stock
+        ) {
+          toast.add({
+            type: "warning",
+            title: t.sales.barcodeOutOfStock,
+            description: `${target.item.name} (${nextUnit.unitName})`,
+          })
+          return prev
+        }
+      }
+
+      const existingSameUnit = prev.find((l) => l.lineKey === nextLineKey)
+      if (existingSameUnit) {
+        return prev
+          .filter((l) => l.lineKey !== lineKey)
+          .map((l) =>
+            l.lineKey === nextLineKey
+              ? { ...l, quantity: l.quantity + target.quantity }
+              : l
+          )
+      }
+
+      return prev.map((l) =>
+        l.lineKey === lineKey
+          ? {
+            ...l,
+            lineKey: nextLineKey,
+            unitId: nextUnit.id,
+            unitName: nextUnit.unitName,
+            conversionFactor: nextUnit.conversionFactor,
+            unitPrice: nextUnit.sellingPrice,
+          }
+          : l
+      )
+    })
+  }
+
+  const handleRemoveLine = (lineKey: string) => {
+    setCheckoutError("")
+    if (openDiscountLineKey === lineKey) {
+      setOpenDiscountLineKey(null)
+    }
+    setCart((prev) => prev.filter((line) => line.lineKey !== lineKey))
+  }
+
+  const handleUpdateLineDiscount = (
+    lineKey: string,
+    discountType: LineDiscountType,
+    discountValue: number
+  ) => {
+    setCheckoutError("")
+    const safeVal = Number.isFinite(discountValue)
+      ? Math.max(0, discountValue)
+      : 0
+    setCart((prev) =>
+      prev.map((line) => {
+        if (line.lineKey !== lineKey) return line
+        const gross = line.unitPrice * line.quantity
+        const clampedVal =
+          discountType === "percent"
+            ? Math.min(100, safeVal)
+            : Math.min(gross, safeVal)
+        return {
+          ...line,
+          discountType,
+          discountValue: clampedVal,
+        }
+      })
+    )
   }
 
   const handleClearCart = () => {
     setCart([])
     setDiscountPercent(0)
-    setAmountReceived("")
+    setOpenDiscountLineKey(null)
+    setAmountReceivedUsd("")
+    setAmountReceivedKhr("")
     setCustomerId("walk-in")
     setCheckoutError("")
   }
 
-  const selectedCustomerName = React.useMemo(() => {
-    if (customerId === "walk-in") return t.sales.walkInCustomer
-    const found = customers.find((c) => c.id === customerId)
-    return found?.name ?? t.sales.walkInCustomer
-  }, [customerId, customers, t.sales.walkInCustomer])
-
   const handleCompleteSale = async () => {
     if (!canCheckout || isSubmitting) return
 
-    const paidAmount =
-      paymentMethod === "cash"
-        ? amountReceived.trim() === ""
-          ? grandTotal
-          : effectivePaid
-        : grandTotal
+    const paidAmount = hasCustomPaid ? effectivePaid : grandTotal
 
     setCheckoutError("")
     setIsSubmitting(true)
@@ -671,16 +1211,26 @@ export function SaleView() {
         paymentMethod,
         discountPercent,
         paid: paidAmount,
-        lines: cart.map((line) => ({
-          itemId: line.item.id,
-          quantity: line.quantity,
-        })),
+        lines: cart.map((line) => {
+          const discType = line.discountType ?? "percent"
+          const discVal = Number((line.discountValue ?? 0).toFixed(2))
+          return {
+            itemId: line.item.id,
+            ...(line.unitId ? { itemUnitId: line.unitId } : {}),
+            quantity: line.quantity,
+            ...(discVal > 0
+              ? { discountType: discType, discountValue: discVal }
+              : {}),
+          }
+        }),
       })
 
       const receipt = mapSaleResponseToReceipt(
         response,
         cart,
-        selectedCustomerName
+        selectedCustomer,
+        khrRate,
+        sellerName || undefined,
       )
       setCompletedSale(receipt)
       setReceiptOpen(true)
@@ -702,6 +1252,21 @@ export function SaleView() {
   const handleNewSale = () => {
     setReceiptOpen(false)
     handleClearCart()
+  }
+
+  const handleQuickCreateCustomer = async (values: CustomerFormValues) => {
+    const created = await customerService.createCustomer(values)
+    const mapped = mapCustomerOption(created)
+    setCustomers((prev) => [
+      mapped,
+      ...prev.filter((c) => c.id !== mapped.id),
+    ])
+    setCustomerId(mapped.id)
+    toast.add({
+      type: "success",
+      title: t.customers.createTitle,
+      description: mapped.name,
+    })
   }
 
   return (
@@ -730,11 +1295,10 @@ export function SaleView() {
                 setSelectedCategory("all")
                 setCurrentPage(1)
               }}
-              className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${
-                selectedCategory === "all"
-                  ? "bg-blue-600 text-white shadow-2xs"
-                  : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+              className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === "all"
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
             >
               {t.sales.allCategories}
             </button>
@@ -746,11 +1310,10 @@ export function SaleView() {
                   setSelectedCategory(category)
                   setCurrentPage(1)
                 }}
-                className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${
-                  selectedCategory === category
-                    ? "bg-blue-600 text-white shadow-2xs"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
+                className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === category
+                  ? "bg-blue-600 text-white shadow-2xs"
+                  : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
               >
                 {category}
               </button>
@@ -763,11 +1326,10 @@ export function SaleView() {
                 setCurrentPage(1)
               }}
               aria-pressed={inStockOnly}
-              className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${
-                inStockOnly
-                  ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+              className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${inStockOnly
+                ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
             >
               {t.sales.inStockOnly}
             </button>
@@ -793,27 +1355,44 @@ export function SaleView() {
           </Card>
         ) : (
           <div
-            className={`grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 ${
-              isCatalogLoading ? "opacity-60" : "opacity-100"
-            }`}
+            className={`grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 ${isCatalogLoading ? "opacity-60" : "opacity-100"
+              }`}
           >
             {filteredProducts.map((item) => {
               const inCartQty = cartQtyMap.get(item.id) ?? 0
+              const inCartBaseQty = cartBaseQtyMap.get(item.id) ?? 0
               const isOutOfStock = item.stock === 0
+              const sortedUnits =
+                item.units && item.units.length > 1
+                  ? [...item.units].sort(
+                      (a, b) => a.conversionFactor - b.conversionFactor
+                    )
+                  : []
 
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  disabled={isOutOfStock}
-                  onClick={() => handleAddToCart(item)}
-                  className={`group relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left shadow-2xs transition-all duration-150 ${
-                    isOutOfStock
-                      ? "cursor-not-allowed opacity-55"
-                      : inCartQty > 0
-                        ? "border-blue-600 ring-2 ring-blue-600/20 hover:shadow-sm"
-                        : "hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm"
-                  }`}
+                  role="button"
+                  tabIndex={isOutOfStock ? -1 : 0}
+                  aria-disabled={isOutOfStock}
+                  onClick={() => {
+                    if (!isOutOfStock) handleAddToCart(item)
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      !isOutOfStock &&
+                      (e.key === "Enter" || e.key === " ")
+                    ) {
+                      e.preventDefault()
+                      handleAddToCart(item)
+                    }
+                  }}
+                  className={`group relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left shadow-2xs transition-all duration-150 ${isOutOfStock
+                    ? "cursor-not-allowed opacity-55"
+                    : inCartQty > 0
+                      ? "cursor-pointer border-blue-600 ring-2 ring-blue-600/20 hover:shadow-sm"
+                      : "cursor-pointer hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm"
+                    }`}
                 >
                   {inCartQty > 0 && (
                     <Badge className="absolute top-2.5 right-2.5 h-5.5 min-w-5.5 justify-center rounded-full bg-blue-600 px-1.5 text-[11px] font-semibold text-white tabular-nums">
@@ -841,44 +1420,145 @@ export function SaleView() {
                       <p className="line-clamp-2 text-sm font-semibold text-foreground group-hover:text-blue-600">
                         {item.name}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {item.category}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <p className="text-[11px] text-muted-foreground">
+                          {item.category}
+                        </p>
+                        {sortedUnits.length > 1 && (
+                          <Badge
+                            variant="outline"
+                            className="h-4 rounded px-1 text-[9px] font-medium text-blue-600 dark:text-blue-400"
+                          >
+                            {sortedUnits.length} {t.sales.unitsAvailable}
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-end justify-between gap-2 border-t pt-2.5">
-                    <div className="tabular-nums">
-                      <p className="text-sm font-bold text-blue-600">
-                        {formatUsd(item.price)}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {formatKhr(item.price)}
-                      </p>
+                  <div className="mt-3 space-y-2 border-t pt-2.5">
+                    <div className="flex items-end justify-between gap-2">
+                      <div className="tabular-nums">
+                        <p className="text-sm font-bold text-blue-600">
+                          {isKhr
+                            ? formatKhr(item.price, khrRate)
+                            : formatUsd(item.price)}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {isKhr
+                            ? formatUsd(item.price)
+                            : formatKhr(item.price, khrRate)}
+                        </p>
+                      </div>
+
+                      {isOutOfStock ? (
+                        <Badge
+                          variant="secondary"
+                          className="h-5 rounded-full bg-rose-500/10 px-1.5 text-[10px] text-rose-700 dark:text-rose-300"
+                        >
+                          {t.sales.outOfStock}
+                        </Badge>
+                      ) : item.stock !== null ? (
+                        (() => {
+                          const stockBreakdown = formatStockBreakdown(
+                            item.stock,
+                            item.units,
+                            item.baseUnit
+                          )
+                          const isLowStock =
+                            item.stock <= (item.lowStockThreshold ?? 5)
+                          if (isLowStock) {
+                            return (
+                              <Badge
+                                variant="secondary"
+                                title={`${stockBreakdown.baseFormatted} · ${t.sales.lowStock}`}
+                                className="h-5 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 tabular-nums dark:text-amber-300"
+                              >
+                                {stockBreakdown.hasPackagingBreakdown
+                                  ? stockBreakdown.formatted
+                                  : `${item.stock} ${t.sales.lowStock}`}
+                              </Badge>
+                            )
+                          }
+                          if (stockBreakdown.hasPackagingBreakdown) {
+                            return (
+                              <div
+                                className="text-right tabular-nums"
+                                title={stockBreakdown.baseFormatted}
+                              >
+                                <p className="text-[11px] font-medium text-muted-foreground">
+                                  {stockBreakdown.formatted}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground/75">
+                                  {stockBreakdown.baseFormatted}
+                                </p>
+                              </div>
+                            )
+                          }
+                          return (
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                              {item.stock} {t.sales.inStock}
+                            </span>
+                          )
+                        })()
+                      ) : null}
                     </div>
 
-                    {isOutOfStock ? (
-                      <Badge
-                        variant="secondary"
-                        className="h-5 rounded-full bg-rose-500/10 px-1.5 text-[10px] text-rose-700 dark:text-rose-300"
+                    {sortedUnits.length > 1 && !isOutOfStock && (
+                      <div
+                        className="flex flex-wrap gap-1 pt-0.5"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {t.sales.outOfStock}
-                      </Badge>
-                    ) : item.stock !== null &&
-                      item.stock <= (item.lowStockThreshold ?? 5) ? (
-                      <Badge
-                        variant="secondary"
-                        className="h-5 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 tabular-nums dark:text-amber-300"
-                      >
-                        {item.stock} {t.sales.lowStock}
-                      </Badge>
-                    ) : item.stock !== null ? (
-                      <span className="text-[11px] text-muted-foreground tabular-nums">
-                        {item.stock} {t.sales.inStock}
-                      </span>
-                    ) : null}
+                        {sortedUnits.map((unit) => {
+                          const unitKey = makeLineKey(item.id, unit.id)
+                          const unitInCart = cartLineQtyMap.get(unitKey) ?? 0
+                          const canAffordStock =
+                            item.stock === null ||
+                            inCartBaseQty + unit.conversionFactor <= item.stock
+                          return (
+                            <button
+                              key={unit.id}
+                              type="button"
+                              disabled={!canAffordStock}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleAddToCart(item, unit)
+                              }}
+                              title={`Add 1 ${unit.unitName}${
+                                unit.conversionFactor > 1
+                                  ? ` (×${unit.conversionFactor})`
+                                  : ""
+                              } — ${formatPrice(unit.sellingPrice)}`}
+                              className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium tabular-nums transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                                unitInCart > 0
+                                  ? "border-blue-600/50 bg-blue-600/10 text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
+                                  : "bg-muted/50 text-foreground hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-600"
+                              }`}
+                            >
+                              <Plus className="size-2.5 shrink-0" />
+                              <span className="max-w-[70px] truncate">
+                                {unit.unitName}
+                              </span>
+                              {unit.conversionFactor > 1 && (
+                                <span className="text-[9px] text-muted-foreground">
+                                  ×{unit.conversionFactor}
+                                </span>
+                              )}
+                              <span className="font-semibold text-blue-600 dark:text-blue-400">
+                                {formatPrice(unit.sellingPrice)}
+                              </span>
+                              {unitInCart > 0 && (
+                                <span className="rounded bg-blue-600 px-1 text-[9px] font-bold text-white">
+                                  {unitInCart}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                </button>
+                </div>
               )
             })}
           </div>
@@ -920,11 +1600,10 @@ export function SaleView() {
                       type="button"
                       disabled={isCatalogLoading}
                       onClick={() => setCurrentPage(token)}
-                      className={`flex h-8 min-w-8 items-center justify-center px-2.5 text-xs font-medium tabular-nums transition-colors ${
-                        safePage === token
-                          ? "bg-blue-600 text-white"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                      }`}
+                      className={`flex h-8 min-w-8 items-center justify-center px-2.5 text-xs font-medium tabular-nums transition-colors ${safePage === token
+                        ? "bg-blue-600 text-white"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                        }`}
                     >
                       {token}
                     </button>
@@ -966,7 +1645,7 @@ export function SaleView() {
 
       {/* Right: Cart & Checkout Panel */}
       <Card className="sticky top-18 gap-0 overflow-hidden py-0 shadow-xs">
-        <CardHeader className="flex flex-row items-center justify-between border-b px-4 py-3.5">
+        <CardHeader className="flex flex-row items-center justify-between gap-2 border-b px-4 py-3.5">
           <div className="flex items-center gap-2">
             <div className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600">
               <ShoppingCart className="size-4" />
@@ -975,9 +1654,42 @@ export function SaleView() {
               {t.sales.cartTitle}
             </CardTitle>
           </div>
-          <Badge variant="secondary" className="rounded-full text-xs tabular-nums">
-            {totalItemsCount} {t.sales.itemsCount}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label={t.sales.currency}
+              className="flex items-center rounded-lg border bg-muted/60 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => handleCurrencyChange("usd")}
+                aria-pressed={!isKhr}
+                className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors ${!isKhr
+                  ? "bg-blue-600 text-white shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
+              >
+                $ USD
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCurrencyChange("khr")}
+                aria-pressed={isKhr}
+                className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors ${isKhr
+                  ? "bg-blue-600 text-white shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
+              >
+                ៛ KHR
+              </button>
+            </div>
+            <Badge
+              variant="secondary"
+              className="rounded-full text-xs tabular-nums"
+            >
+              {totalItemsCount} {t.sales.itemsCount}
+            </Badge>
+          </div>
         </CardHeader>
 
         {/* Customer Selector */}
@@ -990,8 +1702,8 @@ export function SaleView() {
                 if (value) setCustomerId(value)
               }}
             >
-              <SelectTrigger className="h-8 w-full bg-background text-xs">
-                <SelectValue>{selectedCustomerName}</SelectValue>
+              <SelectTrigger className="h-8 min-w-0 flex-1 bg-background text-xs">
+                <SelectValue>{selectedCustomer.name}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="walk-in">
@@ -1001,11 +1713,35 @@ export function SaleView() {
                   <SelectItem key={customer.id} value={customer.id}>
                     {customer.name}
                     {customer.phoneNumber ? ` · ${customer.phoneNumber}` : ""}
+                    {customer.debtBalance > 0
+                      ? ` · ជំពាក់ ${formatPrice(customer.debtBalance)}`
+                      : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => setCreateCustomerOpen(true)}
+              title={t.customers.createTitle}
+              aria-label={t.customers.createTitle}
+              className="size-8 shrink-0 bg-background text-blue-600 hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-700"
+            >
+              <UserPlus className="size-4" />
+            </Button>
           </div>
+          {isRegisteredCustomer && oldDebt > 0 && (
+            <div className="mt-2 flex items-center justify-between rounded-md border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-xs">
+              <span className="font-medium text-rose-700 dark:text-rose-300">
+                ជំពាក់ចាស់ (Old Debt)
+              </span>
+              <span className="font-bold text-rose-700 tabular-nums dark:text-rose-300">
+                {formatPrice(oldDebt)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Cart Lines */}
@@ -1024,57 +1760,412 @@ export function SaleView() {
             </div>
           ) : (
             <div className="divide-y px-4">
-              {cart.map((line) => (
-                <div
-                  key={line.item.id}
-                  className="flex items-center justify-between gap-2 py-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {line.item.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {formatUsd(line.item.price)}
-                    </p>
-                  </div>
+              {cart.map((line) => {
+                const availableUnits = line.item.units ?? []
+                const hasMultipleUnits = availableUnits.length > 1
+                const linePricing = computeCartLinePricing(line)
+                const hasLineDiscount = linePricing.discountAmount > 0
+                const lineDiscType: LineDiscountType =
+                  line.discountType === "amount" ? "amount" : "percent"
+                const lineDiscVal = line.discountValue ?? 0
+                const isDiscountOpen = openDiscountLineKey === line.lineKey
+                const displayDiscountInputValue =
+                  lineDiscVal <= 0
+                    ? ""
+                    : lineDiscType === "percent"
+                      ? String(Number(lineDiscVal.toFixed(2)))
+                      : isKhr
+                        ? String(toKhrAmount(lineDiscVal, khrRate))
+                        : String(Number(lineDiscVal.toFixed(2)))
+                return (
+                  <div
+                    key={line.lineKey}
+                    className="flex flex-col gap-2 py-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {line.item.name}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {formatPrice(line.unitPrice)} / {line.unitName}
+                            {line.conversionFactor > 1
+                              ? ` (×${line.conversionFactor})`
+                              : ""}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenDiscountLineKey(
+                                isDiscountOpen ? null : line.lineKey
+                              )
+                            }
+                            aria-expanded={isDiscountOpen}
+                            className={`inline-flex h-4.5 items-center gap-0.5 rounded px-1.5 text-[10px] font-medium tabular-nums transition-colors ${hasLineDiscount
+                              ? "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+                              : isDiscountOpen
+                                ? "bg-blue-600/10 text-blue-600"
+                                : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                              }`}
+                          >
+                            <Tag className="size-2.5" />
+                            <span>
+                              {hasLineDiscount
+                                ? lineDiscType === "percent"
+                                  ? `-${Number(lineDiscVal.toFixed(2))}%`
+                                  : `-${formatPrice(linePricing.discountAmount)}`
+                                : t.sales.discount}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateQty(line.item.id, -1)}
-                      className="flex size-6 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      aria-label="Decrease quantity"
-                    >
-                      <Minus className="size-3" />
-                    </button>
-                    <span className="w-7 text-center text-xs font-semibold tabular-nums">
-                      {line.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateQty(line.item.id, 1)}
-                      className="flex size-6 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      aria-label="Increase quantity"
-                    >
-                      <Plus className="size-3" />
-                    </button>
-                  </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQty(line.lineKey, -1)}
+                          className="flex size-6 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          aria-label="Decrease quantity"
+                        >
+                          <Minus className="size-3" />
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={line.quantity}
+                          aria-label={`Quantity for ${line.item.name}`}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => {
+                            const raw = e.target.value
+                            if (raw === "") return
+                            const parsed = Number.parseInt(raw, 10)
+                            if (Number.isFinite(parsed) && parsed >= 1) {
+                              handleSetQty(line.lineKey, parsed)
+                            }
+                          }}
+                          className="h-6 w-10 rounded-md border bg-background px-1 text-center text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQty(line.lineKey, 1)}
+                          className="flex size-6 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          aria-label="Increase quantity"
+                        >
+                          <Plus className="size-3" />
+                        </button>
+                      </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-16 text-right text-sm font-semibold text-foreground tabular-nums">
-                      {formatUsd(line.item.price * line.quantity)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveLine(line.item.id)}
-                      className="rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive"
-                      aria-label={`Remove ${line.item.name}`}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
+                      <div className="flex items-center gap-1.5">
+                        <div className="min-w-16 shrink-0 text-right tabular-nums">
+                          {hasLineDiscount && (
+                            <p className="text-[10px] text-muted-foreground line-through">
+                              {formatPrice(linePricing.grossTotal)}
+                            </p>
+                          )}
+                          <span className="text-sm font-semibold text-foreground">
+                            {formatPrice(linePricing.netTotal)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveLine(line.lineKey)}
+                          className="rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          aria-label={`Remove ${line.item.name}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isDiscountOpen && (
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/40 p-2">
+                        <div className="flex items-center rounded-md border bg-background p-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateLineDiscount(
+                                line.lineKey,
+                                "percent",
+                                0
+                              )
+                            }
+                            className={`h-5 rounded px-1.5 text-[10px] font-semibold transition-colors ${lineDiscType === "percent"
+                              ? "bg-blue-600 text-white"
+                              : "text-muted-foreground hover:text-foreground"
+                              }`}
+                          >
+                            %
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateLineDiscount(
+                                line.lineKey,
+                                "amount",
+                                0
+                              )
+                            }
+                            className={`h-5 rounded px-1.5 text-[10px] font-semibold transition-colors ${lineDiscType === "amount"
+                              ? "bg-blue-600 text-white"
+                              : "text-muted-foreground hover:text-foreground"
+                              }`}
+                          >
+                            {isKhr ? "៛" : "$"}
+                          </button>
+                        </div>
+
+                        <Input
+                          type="number"
+                          min="0"
+                          max={
+                            lineDiscType === "percent"
+                              ? 100
+                              : isKhr
+                                ? toKhrAmount(linePricing.grossTotal, khrRate)
+                                : Number(linePricing.grossTotal.toFixed(2))
+                          }
+                          step={
+                            lineDiscType === "percent"
+                              ? "1"
+                              : isKhr
+                                ? "100"
+                                : "0.01"
+                          }
+                          placeholder={
+                            lineDiscType === "percent"
+                              ? "0%"
+                              : isKhr
+                                ? "0 ៛"
+                                : "0.00"
+                          }
+                          value={displayDiscountInputValue}
+                          onChange={(e) => {
+                            const raw = e.target.value
+                            if (raw.trim() === "") {
+                              handleUpdateLineDiscount(
+                                line.lineKey,
+                                lineDiscType,
+                                0
+                              )
+                              return
+                            }
+                            const parsed = Number.parseFloat(raw)
+                            if (Number.isNaN(parsed)) return
+                            const usdValue =
+                              lineDiscType === "amount" && isKhr
+                                ? Number((parsed / khrRate).toFixed(4))
+                                : parsed
+                            handleUpdateLineDiscount(
+                              line.lineKey,
+                              lineDiscType,
+                              usdValue
+                            )
+                          }}
+                          className="h-6 w-20 bg-background px-2 text-right text-xs font-medium tabular-nums"
+                        />
+
+                        {lineDiscType === "percent" && (
+                          <div className="flex items-center gap-1">
+                            {[5, 10, 15].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateLineDiscount(
+                                    line.lineKey,
+                                    "percent",
+                                    pct
+                                  )
+                                }
+                                className={`h-6 rounded border px-1.5 text-[10px] font-medium tabular-nums transition-colors ${lineDiscVal === pct
+                                  ? "border-blue-600 bg-blue-600 text-white"
+                                  : "bg-background text-muted-foreground hover:bg-muted"
+                                  }`}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {hasLineDiscount && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateLineDiscount(
+                                line.lineKey,
+                                lineDiscType,
+                                0
+                              )
+                            }
+                            className="ml-auto flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            aria-label="Clear item discount"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {hasMultipleUnits && line.unitId && (() => {
+                      const sortedUnits = [...availableUnits].sort(
+                        (a, b) => a.conversionFactor - b.conversionFactor
+                      )
+                      const totalLineBase =
+                        line.quantity * line.conversionFactor
+                      // Find the best larger unit this line qualifies for
+                      const upgradeCandidate = [...sortedUnits]
+                        .reverse()
+                        .find(
+                          (u) =>
+                            u.conversionFactor > line.conversionFactor &&
+                            totalLineBase >= u.conversionFactor
+                        )
+                      const upgradeFullQty = upgradeCandidate
+                        ? Math.floor(
+                            totalLineBase / upgradeCandidate.conversionFactor
+                          )
+                        : 0
+                      const upgradeRemQty = upgradeCandidate
+                        ? Math.floor(
+                            (totalLineBase % upgradeCandidate.conversionFactor) /
+                              line.conversionFactor
+                          )
+                        : 0
+                      const upgradeSavings = upgradeCandidate
+                        ? Number(
+                            (
+                              line.quantity * line.unitPrice -
+                              (upgradeFullQty * upgradeCandidate.sellingPrice +
+                                upgradeRemQty * line.unitPrice)
+                            ).toFixed(2)
+                          )
+                        : 0
+
+                      return (
+                        <div className="space-y-1.5">
+                          {sortedUnits.length <= 3 ? (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {sortedUnits.map((unit) => {
+                                const isActive = unit.id === line.unitId
+                                const otherKey = makeLineKey(
+                                  line.item.id,
+                                  unit.id
+                                )
+                                const alreadyInCart =
+                                  !isActive && cartLineQtyMap.has(otherKey)
+                                return (
+                                  <div
+                                    key={unit.id}
+                                    className="inline-flex items-center overflow-hidden rounded-md border bg-background"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!isActive) {
+                                          handleChangeLineUnit(
+                                            line.lineKey,
+                                            unit.id
+                                          )
+                                        }
+                                      }}
+                                      className={`h-6 px-2 text-[11px] font-medium tabular-nums transition-colors ${
+                                        isActive
+                                          ? "bg-blue-600 text-white"
+                                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                                      }`}
+                                    >
+                                      {unit.unitName}
+                                      {unit.conversionFactor > 1
+                                        ? ` ×${unit.conversionFactor}`
+                                        : ""}{" "}
+                                      · {formatPrice(unit.sellingPrice)}
+                                    </button>
+                                    {!isActive && !alreadyInCart && (
+                                      <button
+                                        type="button"
+                                        title={`Also add ${unit.unitName} as a separate line`}
+                                        onClick={() =>
+                                          handleAddToCart(line.item, unit)
+                                        }
+                                        className="flex h-6 items-center border-l bg-muted/40 px-1.5 text-muted-foreground transition-colors hover:bg-blue-500/10 hover:text-blue-600"
+                                      >
+                                        <Plus className="size-2.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-muted-foreground">
+                                {t.sales.unit}:
+                              </span>
+                              <Select
+                                value={line.unitId}
+                                onValueChange={(value) => {
+                                  if (value)
+                                    handleChangeLineUnit(line.lineKey, value)
+                                }}
+                              >
+                                <SelectTrigger className="h-7 w-full bg-muted/40 text-xs">
+                                  <SelectValue>
+                                    {line.unitName}
+                                    {line.conversionFactor > 1
+                                      ? ` (×${line.conversionFactor})`
+                                      : ""}{" "}
+                                    · {formatPrice(line.unitPrice)}
+                                  </SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {sortedUnits.map((unit) => (
+                                    <SelectItem key={unit.id} value={unit.id}>
+                                      {unit.unitName}
+                                      {unit.conversionFactor > 1
+                                        ? ` (×${unit.conversionFactor})`
+                                        : ""}{" "}
+                                      · {formatPrice(unit.sellingPrice)}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          )}
+
+                          {upgradeCandidate && upgradeFullQty > 0 && (
+                            <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px]">
+                              <span className="truncate text-emerald-800 tabular-nums dark:text-emerald-300">
+                                = {upgradeFullQty} {upgradeCandidate.unitName}
+                                {upgradeRemQty > 0
+                                  ? ` + ${upgradeRemQty} ${line.unitName}`
+                                  : ""}
+                                {upgradeSavings > 0
+                                  ? ` (save ${formatPrice(upgradeSavings)})`
+                                  : ""}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleConvertToLargerUnit(
+                                    line.lineKey,
+                                    upgradeCandidate
+                                  )
+                                }
+                                className="shrink-0 rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-700"
+                              >
+                                Convert
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </ScrollArea>
@@ -1092,11 +2183,10 @@ export function SaleView() {
                   key={pct}
                   type="button"
                   onClick={() => setDiscountPercent(pct)}
-                  className={`h-6 rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
-                    discountPercent === pct
-                      ? "bg-blue-600 text-white"
-                      : "border bg-background text-muted-foreground hover:bg-muted"
-                  }`}
+                  className={`h-6 rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${discountPercent === pct
+                    ? "bg-blue-600 text-white"
+                    : "border bg-background text-muted-foreground hover:bg-muted"
+                    }`}
                 >
                   {pct}%
                 </button>
@@ -1105,9 +2195,17 @@ export function SaleView() {
           </div>
 
           <div className="space-y-1.5 text-xs">
+            {totalItemDiscountAmount > 0 && (
+              <div className="flex justify-between text-emerald-600">
+                <span>{t.sales.itemDiscounts}</span>
+                <span className="tabular-nums">
+                  -{formatPrice(totalItemDiscountAmount)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-muted-foreground">
               <span>{t.sales.subtotal}</span>
-              <span className="tabular-nums">{formatUsd(subtotal)}</span>
+              <span className="tabular-nums">{formatPrice(subtotal)}</span>
             </div>
             {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-600">
@@ -1115,7 +2213,7 @@ export function SaleView() {
                   {t.sales.discount} ({discountPercent}%)
                 </span>
                 <span className="tabular-nums">
-                  -{formatUsd(discountAmount)}
+                  -{formatPrice(discountAmount)}
                 </span>
               </div>
             )}
@@ -1129,13 +2227,34 @@ export function SaleView() {
             </span>
             <div className="text-right tabular-nums">
               <p className="text-xl font-bold text-blue-600">
-                {formatUsd(grandTotal)}
+                {isKhr
+                  ? formatKhrAmount(grandTotalKhr)
+                  : formatUsd(grandTotal)}
               </p>
               <p className="text-xs font-medium text-muted-foreground">
-                {formatKhr(grandTotal)}
+                {isKhr
+                  ? formatUsd(grandTotal)
+                  : formatKhrAmount(grandTotalKhr)}
               </p>
             </div>
           </div>
+
+          {isRegisteredCustomer && oldDebt > 0 && (
+            <div className="space-y-1 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-xs">
+              <div className="flex justify-between text-muted-foreground">
+                <span>ជំពាក់ចាស់ (Old Debt)</span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatPrice(oldDebt)}
+                </span>
+              </div>
+              <div className="flex justify-between font-semibold text-amber-800 dark:text-amber-300">
+                <span>ជំពាក់សរុប (Total Debt)</span>
+                <span className="tabular-nums">
+                  {formatPrice(totalWithDebt)}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Payment Method */}
           <div className="space-y-1.5">
@@ -1157,11 +2276,10 @@ export function SaleView() {
                     key={method.id}
                     type="button"
                     onClick={() => setPaymentMethod(method.id)}
-                    className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-all ${
-                      active
-                        ? "border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-600/20 dark:text-blue-300"
-                        : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                    }`}
+                    className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-all ${active
+                      ? "border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-600/20 dark:text-blue-300"
+                      : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
                   >
                     <Icon className="size-3.5" />
                     <span>{method.label}</span>
@@ -1171,51 +2289,211 @@ export function SaleView() {
             </div>
           </div>
 
-          {/* Cash Tendered */}
-          {paymentMethod === "cash" && (
+          {/* Amount Paid / Repayment (supports USD, KHR, or split USD + KHR) */}
+          {(paymentMethod === "cash" || isRegisteredCustomer) && (
             <div className="space-y-2 rounded-lg border bg-background p-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">
-                  {t.sales.amountReceived} ($)
+                <span className="text-xs font-medium text-muted-foreground">
+                  {isRegisteredCustomer
+                    ? `${t.sales.amountReceived} / ប្រាក់សង`
+                    : t.sales.amountReceived}
                 </span>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder={grandTotal.toFixed(2)}
-                  value={amountReceived}
-                  onChange={(e) => setAmountReceived(e.target.value)}
-                  className="h-7 w-28 text-right text-xs font-semibold tabular-nums"
-                />
+                {hasCustomPaid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAmountReceivedUsd("")
+                      setAmountReceivedKhr("")
+                    }}
+                    className="text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    {t.sales.clearCart}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+                    $
+                  </span>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder={
+                      !isKhr && !hasKhrInput ? grandTotal.toFixed(2) : "0.00"
+                    }
+                    value={amountReceivedUsd}
+                    onChange={(e) => setAmountReceivedUsd(e.target.value)}
+                    aria-label={`${t.sales.amountReceived} (USD)`}
+                    className="h-8 pr-2 pl-6 text-right text-xs font-semibold tabular-nums"
+                  />
+                </div>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+                    ៛
+                  </span>
+                  <Input
+                    type="number"
+                    step="100"
+                    min="0"
+                    placeholder={
+                      isKhr && !hasUsdInput ? String(grandTotalKhr) : "0"
+                    }
+                    value={amountReceivedKhr}
+                    onChange={(e) => setAmountReceivedKhr(e.target.value)}
+                    aria-label={`${t.sales.amountReceived} (KHR)`}
+                    className="h-8 pr-2 pl-6 text-right text-xs font-semibold tabular-nums"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-1">
+                {isRegisteredCustomer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAmountReceivedUsd("0")
+                      setAmountReceivedKhr("")
+                    }}
+                    className="h-6 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 text-[11px] font-medium text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
+                  >
+                    {isKhr ? "Credit (0 ៛)" : "Credit ($0)"}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setAmountReceived(grandTotal.toFixed(2))}
+                  onClick={() => {
+                    if (isKhr) {
+                      setAmountReceivedUsd("")
+                      setAmountReceivedKhr(String(grandTotalKhr))
+                    } else {
+                      setAmountReceivedUsd(grandTotal.toFixed(2))
+                      setAmountReceivedKhr("")
+                    }
+                  }}
                   className="h-6 rounded-md border bg-muted/60 px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
                 >
                   {t.sales.exact}
                 </button>
-                {QUICK_CASH_AMOUNTS.map((amt) => (
+                {isRegisteredCustomer && oldDebt > 0 && (
                   <button
-                    key={amt}
                     type="button"
-                    onClick={() => setAmountReceived(String(amt))}
-                    className="h-6 rounded-md border bg-muted/60 px-2 text-[11px] font-medium text-foreground tabular-nums transition-colors hover:bg-muted"
+                    onClick={() => {
+                      if (isKhr) {
+                        setAmountReceivedUsd("")
+                        setAmountReceivedKhr(String(totalWithDebtKhr))
+                      } else {
+                        setAmountReceivedUsd(totalWithDebt.toFixed(2))
+                        setAmountReceivedKhr("")
+                      }
+                    }}
+                    className="h-6 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
                   >
-                    ${amt}
+                    Pay All ({formatPrice(totalWithDebt)})
                   </button>
-                ))}
+                )}
+                {paymentMethod === "cash" &&
+                  (isKhr
+                    ? QUICK_CASH_AMOUNTS_KHR.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setAmountReceivedKhr(String(amt))}
+                        className="h-6 rounded-md border bg-muted/60 px-2 text-[11px] font-medium text-foreground tabular-nums transition-colors hover:bg-muted"
+                      >
+                        {amt.toLocaleString()} ៛
+                      </button>
+                    ))
+                    : QUICK_CASH_AMOUNTS.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setAmountReceivedUsd(String(amt))}
+                        className="h-6 rounded-md border bg-muted/60 px-2 text-[11px] font-medium text-foreground tabular-nums transition-colors hover:bg-muted"
+                      >
+                        ${amt}
+                      </button>
+                    )))}
               </div>
 
-              {amountReceived.trim() !== "" && (
+              {isMixedPayment && (
+                <div className="flex items-center justify-between border-t pt-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    {t.sales.totalReceived}
+                  </span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {isKhr
+                      ? `${formatKhrAmount(effectivePaidKhr)} · ${formatUsd(effectivePaid)}`
+                      : `${formatUsd(effectivePaid)} · ${formatKhrAmount(effectivePaidKhr)}`}
+                  </span>
+                </div>
+              )}
+
+              {hasCustomPaid && shortfallUsd > 0 && (
+                <div className="space-y-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-amber-800 dark:text-amber-300">
+                      {t.sales.stillOwed}
+                    </span>
+                    <span className="font-semibold text-amber-800 tabular-nums dark:text-amber-300">
+                      {formatUsd(shortfallUsd)} ·{" "}
+                      {formatKhrAmount(shortfallKhr)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {shortfallKhr > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAmountReceivedKhr(
+                            String(Math.round(safeReceivedKhr) + shortfallKhr)
+                          )
+                        }
+                        className="h-5.5 rounded border border-blue-600/30 bg-blue-600/10 px-2 text-[11px] font-medium text-blue-700 tabular-nums transition-colors hover:bg-blue-600/20 dark:text-blue-300"
+                      >
+                        + {formatKhrAmount(shortfallKhr)}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAmountReceivedUsd(
+                          (safeReceivedUsd + shortfallUsd).toFixed(2)
+                        )
+                      }
+                      className="h-5.5 rounded border border-blue-600/30 bg-blue-600/10 px-2 text-[11px] font-medium text-blue-700 tabular-nums transition-colors hover:bg-blue-600/20 dark:text-blue-300"
+                    >
+                      + {formatUsd(shortfallUsd)}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isRegisteredCustomer &&
+                (isKhr ? remainingDebtDueKhr > 0 : remainingDebtDue > 0) && (
+                  <div className="flex items-center justify-between border-t pt-1.5 text-xs">
+                    <span className="font-medium text-rose-600 dark:text-rose-400">
+                      ប្រាក់នៅខ្វះ (Remaining Debt)
+                    </span>
+                    <span className="font-bold text-rose-600 tabular-nums dark:text-rose-400">
+                      {isKhr
+                        ? `${formatKhrAmount(remainingDebtDueKhr)} · ${formatUsd(remainingDebtDue)}`
+                        : formatUsd(remainingDebtDue)}
+                    </span>
+                  </div>
+                )}
+
+              {hasCustomPaid && (isKhr ? changeDueKhr > 0 : changeDue > 0) && (
                 <div className="flex items-center justify-between border-t pt-1.5 text-xs">
                   <span className="text-muted-foreground">
                     {t.sales.changeDue}
                   </span>
                   <span className="font-semibold text-emerald-600 tabular-nums">
-                    {formatUsd(changeDue)} · {formatKhr(changeDue)}
+                    {isKhr
+                      ? `${formatKhrAmount(changeDueKhr)} · ${formatUsd(changeDue)}`
+                      : `${formatUsd(changeDue)} · ${formatKhrAmount(changeDueKhr)}`}
                   </span>
                 </div>
               )}
@@ -1257,6 +2535,19 @@ export function SaleView() {
         open={receiptOpen}
         onOpenChange={setReceiptOpen}
         onNewSale={handleNewSale}
+        currency={currency}
+      />
+
+      <CustomerFormDialog
+        key={
+          createCustomerOpen
+            ? "quick-create-customer-open"
+            : "quick-create-customer-closed"
+        }
+        open={createCustomerOpen}
+        onOpenChange={setCreateCustomerOpen}
+        editingCustomer={null}
+        onSubmit={handleQuickCreateCustomer}
       />
     </div>
   )

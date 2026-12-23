@@ -8,8 +8,10 @@ import {
   ArrowRight,
   Bell,
   CheckCircle2,
+  Loader2,
   Package,
   PackagePlus,
+  Send,
 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -19,12 +21,16 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { toast } from "@/components/ui/toast"
 import {
   dashboardService,
   type DashboardStockAlerts,
 } from "@/src/shared/apis/services/dashboard.service"
 import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
+import { subscribeStockAlertsUpdated } from "@/src/shared/utils/stock-alerts-events"
+
+const POLL_INTERVAL_MS = 60_000
 
 export function StockAlertsBell() {
   const pathname = usePathname()
@@ -33,13 +39,21 @@ export function StockAlertsBell() {
 
   const [open, setOpen] = React.useState(false)
   const [alerts, setAlerts] = React.useState<DashboardStockAlerts | null>(null)
+  const [isSendingTelegram, setIsSendingTelegram] = React.useState(false)
+  const isFetchingRef = React.useRef(false)
 
   const fetchAlerts = React.useCallback(async () => {
+    if (isFetchingRef.current) {
+      return
+    }
+    isFetchingRef.current = true
     try {
       const result = await dashboardService.getStockAlerts()
       setAlerts(result)
     } catch {
       // Ignore if offline or unauthenticated
+    } finally {
+      isFetchingRef.current = false
     }
   }, [])
 
@@ -47,10 +61,65 @@ export function StockAlertsBell() {
     void fetchAlerts()
   }, [fetchAlerts, pathname])
 
+  React.useEffect(() => {
+    const triggerRefresh = () => {
+      void fetchAlerts()
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void fetchAlerts()
+      }
+    }
+
+    const unsubscribe = subscribeStockAlertsUpdated(triggerRefresh)
+    window.addEventListener("focus", triggerRefresh)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchAlerts()
+      }
+    }, POLL_INTERVAL_MS)
+
+    return () => {
+      unsubscribe()
+      window.removeEventListener("focus", triggerRefresh)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+      window.clearInterval(pollInterval)
+    }
+  }, [fetchAlerts])
+
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen)
     if (nextOpen) {
       void fetchAlerts()
+    }
+  }
+
+  const handleSendTelegram = async () => {
+    if (isSendingTelegram) return
+    setIsSendingTelegram(true)
+    try {
+      await dashboardService.sendStockAlertsToTelegram()
+      toast.add({
+        type: "success",
+        title: sa.sentToTelegram,
+      })
+    } catch (error) {
+      const message =
+        typeof error === "object" &&
+        error !== null &&
+        "message" in error &&
+        typeof error.message === "string"
+          ? error.message
+          : sa.sendToTelegramFailed
+      toast.add({
+        type: "error",
+        title: message,
+      })
+    } finally {
+      setIsSendingTelegram(false)
     }
   }
 
@@ -227,7 +296,25 @@ export function StockAlertsBell() {
         </div>
 
         {/* Footer */}
-        <div className="border-t bg-muted/20 px-4 py-2.5 text-right">
+        <div className="flex items-center justify-between gap-2 border-t bg-muted/20 px-4 py-2.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isSendingTelegram}
+            onClick={() => void handleSendTelegram()}
+            className="h-7 gap-1.5 px-2.5 text-xs"
+          >
+            {isSendingTelegram ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Send className="size-3.5" />
+            )}
+            <span>
+              {isSendingTelegram ? sa.sendingToTelegram : sa.sendToTelegram}
+            </span>
+          </Button>
+
           <Link
             href={viewAllHref}
             onClick={() => setOpen(false)}

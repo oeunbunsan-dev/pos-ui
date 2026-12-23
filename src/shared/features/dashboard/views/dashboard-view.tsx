@@ -24,10 +24,9 @@ export function DashboardView() {
 
     const fetchDashboardKPISummaryCards = async () => {
       try {
-        const summaryResult =
-          await dashboardService.getDashboardKPISummaryCards()
+        const summaryResult = await dashboardService.getDashboardKPISummaryCards()
         if (isCurrentRequest) {
-          setDashboardKPISummaryCards(summaryResult)
+          setDashboardKPISummaryCards(summaryResult);
         }
       } catch (error) {
         if (isCurrentRequest) {

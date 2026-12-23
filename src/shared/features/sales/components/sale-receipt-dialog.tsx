@@ -1,8 +1,14 @@
 "use client"
 
-import { CheckCircle2, Printer, RotateCcw, Store } from "lucide-react"
+import * as React from "react"
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Printer,
+  RotateCcw,
+} from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -12,11 +18,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Separator } from "@/components/ui/separator"
 import {
-  formatKhr,
-  formatUsd,
-  type CompletedSale,
+  InvoicePageSheet,
+  paginateInvoiceLines,
+  printInvoiceDocument,
+} from "@/src/shared/features/sales/components/invoice-document"
+import type {
+  CompletedSale,
+  SaleCurrency,
 } from "@/src/shared/features/sales/data/sale-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
@@ -25,6 +34,7 @@ interface SaleReceiptDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onNewSale: () => void
+  currency?: SaleCurrency
 }
 
 export function SaleReceiptDialog({
@@ -32,150 +42,153 @@ export function SaleReceiptDialog({
   open,
   onOpenChange,
   onNewSale,
+  currency = "usd",
 }: SaleReceiptDialogProps) {
-  const { t } = useAppSettings()
+  const { t, khrRate } = useAppSettings()
+  const [pageState, setPageState] = React.useState<{
+    invoiceNo: string | null
+    index: number
+  }>({ invoiceNo: null, index: 0 })
+  const [currencyOverride, setCurrencyOverride] = React.useState<{
+    invoiceNo: string | null
+    currency: SaleCurrency
+  } | null>(null)
+
+  const pages = React.useMemo(
+    () => (sale ? paginateInvoiceLines(sale.lines) : []),
+    [sale],
+  )
 
   if (!sale) return null
 
-  const paymentLabel =
-    sale.paymentMethod === "cash"
-      ? t.sales.cash
-      : sale.paymentMethod === "khqr"
-        ? t.sales.khqr
-        : t.sales.card
+  const activeKhrRate = sale.khrRate ?? khrRate
+  const activeCurrency: SaleCurrency =
+    currencyOverride && currencyOverride.invoiceNo === sale.invoiceNo
+      ? currencyOverride.currency
+      : currency
+  const rawPageIndex =
+    pageState.invoiceNo === sale.invoiceNo ? pageState.index : 0
+  const safePageIndex = Math.min(rawPageIndex, Math.max(0, pages.length - 1))
+  const activePage = pages[safePageIndex]
 
-  const totalUnits = sale.lines.reduce((sum, line) => sum + line.quantity, 0)
+  const handlePrint = () => {
+    printInvoiceDocument(sale, activeKhrRate, undefined, activeCurrency)
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-md print:max-h-none print:overflow-visible">
-        <DialogHeader className="shrink-0 items-center text-center">
-          <div className="mb-1 flex size-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/20">
-            <CheckCircle2 className="size-6" />
+      <DialogContent className="flex max-h-[94vh] flex-col overflow-hidden sm:max-w-[700px] print:max-h-none print:overflow-visible">
+        <DialogHeader className="shrink-0 flex-row items-center justify-between gap-3 space-y-0 border-b pb-3 text-left">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/20">
+              <CheckCircle2 className="size-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base">{t.sales.receiptTitle}</DialogTitle>
+              <DialogDescription className="text-xs">
+                {t.sales.receiptSubtitle}
+              </DialogDescription>
+            </div>
           </div>
-          <DialogTitle>{t.sales.receiptTitle}</DialogTitle>
-          <DialogDescription>{t.sales.receiptSubtitle}</DialogDescription>
+
+          <div className="mr-6 flex items-center gap-2">
+            <div
+              role="group"
+              aria-label={t.sales.currency}
+              className="flex items-center rounded-lg border bg-muted/60 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrencyOverride({
+                    invoiceNo: sale.invoiceNo,
+                    currency: "usd",
+                  })
+                }
+                aria-pressed={activeCurrency === "usd"}
+                className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors ${
+                  activeCurrency === "usd"
+                    ? "bg-blue-600 text-white shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                $ USD
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrencyOverride({
+                    invoiceNo: sale.invoiceNo,
+                    currency: "khr",
+                  })
+                }
+                aria-pressed={activeCurrency === "khr"}
+                className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors ${
+                  activeCurrency === "khr"
+                    ? "bg-blue-600 text-white shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                ៛ KHR
+              </button>
+            </div>
+
+            {pages.length > 1 && (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  disabled={safePageIndex === 0}
+                  onClick={() =>
+                    setPageState({
+                      invoiceNo: sale.invoiceNo,
+                      index: Math.max(0, safePageIndex - 1),
+                    })
+                  }
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <span className="min-w-[62px] text-center text-xs font-medium tabular-nums text-muted-foreground">
+                  {safePageIndex + 1} / {pages.length}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  disabled={safePageIndex >= pages.length - 1}
+                  onClick={() =>
+                    setPageState({
+                      invoiceNo: sale.invoiceNo,
+                      index: Math.min(pages.length - 1, safePageIndex + 1),
+                    })
+                  }
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            )}
+          </div>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col rounded-xl border bg-muted/30 p-4 text-xs">
-          <div className="flex shrink-0 items-center justify-between gap-2 pb-3">
-            <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-md bg-blue-600 text-white">
-                <Store className="size-3.5" />
-              </div>
-              <div className="leading-tight">
-                <p className="font-semibold text-foreground">{t.brand.title}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {t.brand.subtitle}
-                </p>
-              </div>
-            </div>
-            <Badge variant="outline" className="font-mono text-[11px]">
-              {sale.invoiceNo}
-            </Badge>
-          </div>
-
-          <Separator className="my-2.5 shrink-0" />
-
-          <div className="grid shrink-0 grid-cols-2 gap-y-1 text-muted-foreground">
-            <span>{t.sales.date}:</span>
-            <span className="text-right font-medium text-foreground tabular-nums">
-              {sale.date}
-            </span>
-            <span>{t.sales.customerLabel}:</span>
-            <span className="text-right font-medium text-foreground">
-              {sale.customerName}
-            </span>
-            <span>{t.sales.paymentMethod}:</span>
-            <span className="text-right font-medium text-foreground">
-              {paymentLabel}
-            </span>
-          </div>
-
-          <Separator className="my-3 shrink-0" />
-
-          <div className="mb-2 flex shrink-0 items-center justify-between text-[11px] font-medium text-muted-foreground">
-            <span>
-              {totalUnits} {t.sales.itemsCount}
-            </span>
-            <span className="tabular-nums">
-              {sale.lines.length} SKU
-            </span>
-          </div>
-
-          <div className="max-h-56 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1.5 print:max-h-none print:overflow-visible">
-            {sale.lines.map((line) => (
-              <div
-                key={line.item.id}
-                className="flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-foreground">
-                    {line.item.name}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    {line.quantity} × {formatUsd(line.item.price)}
-                  </p>
-                </div>
-                <span className="shrink-0 font-semibold text-foreground tabular-nums">
-                  {formatUsd(line.item.price * line.quantity)}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <Separator className="my-3 shrink-0" />
-
-          <div className="shrink-0 space-y-1.5">
-            <div className="flex justify-between text-muted-foreground">
-              <span>{t.sales.subtotal}</span>
-              <span className="tabular-nums">{formatUsd(sale.subtotal)}</span>
-            </div>
-            {sale.discountAmount > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span>
-                  {t.sales.discount} ({sale.discountPercent}%)
-                </span>
-                <span className="tabular-nums">
-                  -{formatUsd(sale.discountAmount)}
-                </span>
-              </div>
-            )}
-            <div className="flex items-baseline justify-between pt-1 text-sm font-bold text-foreground">
-              <span>{t.sales.total}</span>
-              <div className="text-right tabular-nums">
-                <p className="text-blue-600">{formatUsd(sale.total)}</p>
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  {formatKhr(sale.total)}
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-between pt-1 text-muted-foreground">
-              <span>{t.sales.paid}</span>
-              <span className="font-medium text-foreground tabular-nums">
-                {formatUsd(sale.paid)}
-              </span>
-            </div>
-            {sale.change > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span>{t.sales.change}</span>
-                <span className="font-semibold tabular-nums">
-                  {formatUsd(sale.change)} ({formatKhr(sale.change)})
-                </span>
-              </div>
-            )}
-          </div>
-
-          <p className="mt-4 shrink-0 text-center text-[11px] text-muted-foreground">
-            {t.sales.thankYou}
-          </p>
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-muted/40 p-3">
+          {activePage && (
+            <InvoicePageSheet
+              sale={sale}
+              page={activePage}
+              khrRate={activeKhrRate}
+              currency={activeCurrency}
+            />
+          )}
         </div>
 
-        <DialogFooter className="shrink-0 gap-2 sm:justify-between">
+        <DialogFooter className="shrink-0 gap-2 pt-1 sm:justify-between">
           <Button
             type="button"
             variant="outline"
-            onClick={() => window.print()}
+            onClick={handlePrint}
             className="flex-1"
           >
             <Printer className="size-4" />

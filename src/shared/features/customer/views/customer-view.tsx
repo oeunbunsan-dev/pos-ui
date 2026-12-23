@@ -11,9 +11,11 @@ import {
   Plus,
   Search,
   Settings,
+  ShoppingBag,
   Trash2,
   User,
   Users,
+  Wallet,
 } from "lucide-react"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -21,6 +23,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { customerService } from "@/src/shared/apis/services/customer.service"
 import type { CustomerApiRecord } from "@/src/shared/apis/services/customer.service"
 import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
@@ -49,6 +58,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { CustomerDebtDialog } from "@/src/shared/features/customer/components/customer-debt-dialog"
+import { CustomerPurchaseHistoryDialog } from "@/src/shared/features/customer/components/customer-purchase-history-dialog"
 import {
   CustomerFormDialog,
   type CustomerFormValues,
@@ -57,11 +68,13 @@ import {
   CUSTOMER_LOCATIONS,
   type Customer,
 } from "@/src/shared/features/customer/data/customer-data"
+import { formatUsd } from "@/src/shared/features/sales/data/sale-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
 const PAGE_SIZE = 9
 
 function mapCustomerRecord(record: CustomerApiRecord): Customer {
+  const parsedDebt = Number(record.debtBalance ?? 0)
   return {
     id: record.id,
     personId: record.personId,
@@ -70,6 +83,7 @@ function mapCustomerRecord(record: CustomerApiRecord): Customer {
     address1: record.address1 ?? "",
     location: record.location,
     avatarUrl: record.avatarUrl ?? null,
+    debtBalance: Number.isNaN(parsedDebt) ? 0 : Math.max(0, parsedDebt),
   }
 }
 
@@ -92,6 +106,7 @@ export function CustomerView() {
   const [locationFilter, setLocationFilter] = React.useState<string>("all")
   const [currentPage, setCurrentPage] = React.useState(1)
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
+  const [historyCustomer, setHistoryCustomer] = React.useState<Customer | null>(null)
   const [visibleColumns, setVisibleColumns] = React.useState<VisibleColumns>({
     personId: true,
     phoneNumber: true,
@@ -103,6 +118,13 @@ export function CustomerView() {
   const [editingCustomer, setEditingCustomer] = React.useState<Customer | null>(
     null
   )
+  const [debtCustomer, setDebtCustomer] = React.useState<Customer | null>(null)
+  const [previewCustomer, setPreviewCustomer] = React.useState<{
+    name: string
+    avatarUrl: string
+    phoneNumber?: string
+    location?: string
+  } | null>(null)
 
   React.useEffect(() => {
     let isCurrentRequest = true
@@ -531,6 +553,9 @@ export function CustomerView() {
                       {t.customers.address1}
                     </TableHead>
                   )}
+                  <TableHead className="text-right text-xs font-semibold text-muted-foreground">
+                    ជំពាក់ / Debt
+                  </TableHead>
                   {visibleColumns.avatar && (
                     <TableHead className="w-16 pr-5 text-right" />
                   )}
@@ -543,7 +568,18 @@ export function CustomerView() {
                     <TableRow
                       key={customer.id}
                       data-state={isSelected ? "selected" : undefined}
-                      className="h-14"
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement | null
+                        if (
+                          target?.closest(
+                            "button, a, input, [role='checkbox'], [role='menuitem']"
+                          )
+                        ) {
+                          return
+                        }
+                        setHistoryCustomer(customer)
+                      }}
+                      className="h-14 cursor-pointer"
                     >
                       <TableCell className="pl-5">
                         <Checkbox
@@ -576,12 +612,24 @@ export function CustomerView() {
                             >
                               <MoreHorizontal className="size-3.5" />
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="w-36">
+                            <DropdownMenuContent align="start" className="w-44">
+                              <DropdownMenuItem
+                                onClick={() => setHistoryCustomer(customer)}
+                              >
+                                <ShoppingBag className="size-3.5" />
+                                <span>{t.customers.purchaseHistory}</span>
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => handleOpenEdit(customer)}
                               >
                                 <Pencil className="size-3.5" />
                                 <span>{t.customers.edit}</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => setDebtCustomer(customer)}
+                              >
+                                <Wallet className="size-3.5" />
+                                <span>បំណុល / Debt</span>
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
@@ -607,8 +655,9 @@ export function CustomerView() {
                       <TableCell>
                         <button
                           type="button"
-                          onClick={() => handleOpenEdit(customer)}
+                          onClick={() => setHistoryCustomer(customer)}
                           className="font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
+                          title={t.customers.purchaseHistory}
                         >
                           {customer.name}
                         </button>
@@ -637,21 +686,74 @@ export function CustomerView() {
                         </TableCell>
                       )}
 
+                      <TableCell className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDebtCustomer(customer)}
+                          className="inline-flex items-center gap-1 rounded-full transition-opacity hover:opacity-80"
+                          title="Manage customer debt & repayments"
+                        >
+                          {(customer.debtBalance ?? 0) > 0 ? (
+                            <Badge
+                              variant="outline"
+                              className="border-rose-500/30 bg-rose-500/10 font-semibold text-rose-700 tabular-nums dark:text-rose-300"
+                            >
+                              {formatUsd(customer.debtBalance ?? 0)}
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="border-emerald-500/25 bg-emerald-500/10 text-emerald-700 tabular-nums dark:text-emerald-300"
+                            >
+                              $0.00
+                            </Badge>
+                          )}
+                        </button>
+                      </TableCell>
+
                       {visibleColumns.avatar && (
                         <TableCell className="pr-5 text-right">
                           <div className="flex justify-end">
-                            <Avatar className="size-9 ring-1 ring-border">
-                              {resolveImageUrl(customer.avatarUrl) && (
-                                <AvatarImage
-                                  src={resolveImageUrl(customer.avatarUrl)}
-                                  alt={customer.name}
-                                  className="object-cover"
-                                />
-                              )}
-                              <AvatarFallback className="bg-muted text-muted-foreground">
-                                <User className="size-4.5" />
-                              </AvatarFallback>
-                            </Avatar>
+                            {(() => {
+                              const resolvedAvatarUrl = resolveImageUrl(
+                                customer.avatarUrl
+                              )
+                              if (resolvedAvatarUrl) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewCustomer({
+                                        name: customer.name,
+                                        avatarUrl: resolvedAvatarUrl,
+                                        phoneNumber: customer.phoneNumber,
+                                        location: customer.location,
+                                      })
+                                    }
+                                    aria-label={`Preview avatar for ${customer.name}`}
+                                    className="group cursor-zoom-in rounded-full transition-all hover:ring-2 hover:ring-blue-500/40 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none"
+                                  >
+                                    <Avatar className="size-9 ring-1 ring-border transition-transform duration-150 group-hover:scale-105">
+                                      <AvatarImage
+                                        src={resolvedAvatarUrl}
+                                        alt={customer.name}
+                                        className="object-cover"
+                                      />
+                                      <AvatarFallback className="bg-muted text-muted-foreground">
+                                        <User className="size-4.5" />
+                                      </AvatarFallback>
+                                    </Avatar>
+                                  </button>
+                                )
+                              }
+                              return (
+                                <Avatar className="size-9 ring-1 ring-border">
+                                  <AvatarFallback className="bg-muted text-muted-foreground">
+                                    <User className="size-4.5" />
+                                  </AvatarFallback>
+                                </Avatar>
+                              )
+                            })()}
                           </div>
                         </TableCell>
                       )}
@@ -671,6 +773,71 @@ export function CustomerView() {
         editingCustomer={editingCustomer}
         onSubmit={handleSaveCustomer}
       />
+
+      <CustomerDebtDialog
+        key={`${debtCustomer?.id ?? "none"}-${Boolean(debtCustomer) ? "open" : "closed"}`}
+        customer={debtCustomer}
+        open={Boolean(debtCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setDebtCustomer(null)
+        }}
+        onDebtUpdated={(customerId, nextDebtBalance) => {
+          setCustomers((prev) =>
+            prev.map((c) =>
+              c.id === customerId ? { ...c, debtBalance: nextDebtBalance } : c
+            )
+          )
+          setDebtCustomer((prev) =>
+            prev && prev.id === customerId
+              ? { ...prev, debtBalance: nextDebtBalance }
+              : prev
+          )
+        }}
+      />
+
+      <CustomerPurchaseHistoryDialog
+        customer={historyCustomer}
+        open={Boolean(historyCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setHistoryCustomer(null)
+        }}
+        onEditCustomer={(c) => handleOpenEdit(c)}
+        onOpenDebt={(c) => setDebtCustomer(c)}
+      />
+
+      <Dialog
+        open={Boolean(previewCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewCustomer(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {previewCustomer && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="pr-6">
+                  {previewCustomer.name}
+                </DialogTitle>
+                {(previewCustomer.phoneNumber || previewCustomer.location) && (
+                  <DialogDescription>
+                    {[previewCustomer.phoneNumber, previewCustomer.location]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </DialogDescription>
+                )}
+              </DialogHeader>
+              <div className="flex items-center justify-center overflow-hidden rounded-lg border bg-muted/30 p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewCustomer.avatarUrl}
+                  alt={previewCustomer.name}
+                  className="max-h-[70vh] w-auto max-w-full rounded-md object-contain"
+                />
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

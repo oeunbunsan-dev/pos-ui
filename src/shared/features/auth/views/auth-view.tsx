@@ -13,6 +13,12 @@ export function AuthView() {
         aria-hidden="true"
         className="pointer-events-none absolute bottom-0 left-0 z-0 w-48 select-none opacity-45 sm:w-64 md:w-72 dark:opacity-25"
       />
+      <img
+        src="/images/sidebar-flower.png"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 right-0 z-0 w-48 -scale-x-100 select-none opacity-45 sm:w-64 md:w-72 dark:opacity-25"
+      />
 
       <div className="relative z-10 mb-6 flex items-center gap-3">
         <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-sky-600 text-white shadow-sm ring-1 ring-blue-500/20">

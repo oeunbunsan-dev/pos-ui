@@ -252,6 +252,7 @@ interface BarcodeStickerProps {
   code: string
   itemName?: string
   price?: string
+  khrRate?: number
   printLabel: string
 }
 
@@ -259,6 +260,7 @@ export function BarcodeSticker({
   code,
   itemName,
   price,
+  khrRate,
   printLabel,
 }: BarcodeStickerProps) {
   const encoded = React.useMemo(() => encodeCode128B(code), [code])
@@ -266,7 +268,7 @@ export function BarcodeSticker({
   if (!encoded) return null
 
   const handlePrint = () => {
-    printBarcodeStickers([{ code, itemName, price }])
+    printBarcodeStickers([{ code, itemName, price }], { khrRate })
   }
 
   return (

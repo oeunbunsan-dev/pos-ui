@@ -30,7 +30,6 @@ import {
   type BarcodeLabelPreset,
 } from "@/src/shared/features/items/components/barcode-sticker"
 import type { PosItem } from "@/src/shared/features/items/data/item-data"
-import { KHR_RATE } from "@/src/shared/features/sales/data/sale-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
 interface BarcodePrintDialogProps {
@@ -44,9 +43,8 @@ export function BarcodePrintDialog({
   onOpenChange,
   items,
 }: BarcodePrintDialogProps) {
-  const { t } = useAppSettings()
+  const { t, khrRate } = useAppSettings()
   const storeName = t.brand.title
-  const khrRate = KHR_RATE
 
   const printableItems = React.useMemo(
     () => items.filter((item) => item.upc.trim().length > 0),

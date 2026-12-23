@@ -65,6 +65,16 @@ class DashboardService {
     )
     return res.data
   }
+
+  async sendStockAlertsToTelegram(): Promise<{
+    sent: boolean
+    outOfStockCount: number
+    lowStockCount: number
+    message: string
+  }> {
+    const res = await apiInstance.post("/dashboard/stock-alerts/telegram")
+    return res.data
+  }
 }
 
 export const dashboardService = new DashboardService()

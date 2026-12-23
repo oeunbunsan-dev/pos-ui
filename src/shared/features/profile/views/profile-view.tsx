@@ -35,6 +35,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
@@ -100,6 +107,7 @@ export function ProfileView() {
     null
   )
   const [passwordError, setPasswordError] = React.useState<string | null>(null)
+  const [avatarPreviewOpen, setAvatarPreviewOpen] = React.useState(false)
 
   const fetchProfile = React.useCallback(async () => {
     setIsLoading(true)
@@ -288,18 +296,35 @@ export function ProfileView() {
       <Card className="shadow-xs">
         <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <Avatar className="size-16 ring-2 ring-blue-600/20">
-              {avatarPreviewUrl && (
-                <AvatarImage
-                  src={avatarPreviewUrl}
-                  alt={profile.name}
-                  className="object-cover"
-                />
-              )}
-              <AvatarFallback className="bg-blue-600/10 text-lg font-semibold text-blue-700 dark:text-blue-300">
-                {getInitials(profile.name)}
-              </AvatarFallback>
-            </Avatar>
+            {avatarPreviewUrl ? (
+              <button
+                type="button"
+                onClick={() => setAvatarPreviewOpen(true)}
+                title={profile.name}
+                aria-label={`Preview ${profile.name} profile photo`}
+                className="group relative shrink-0 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              >
+                <Avatar className="size-16 ring-2 ring-blue-600/20 transition-transform group-hover:scale-[1.03]">
+                  <AvatarImage
+                    src={avatarPreviewUrl}
+                    alt={profile.name}
+                    className="object-cover"
+                  />
+                  <AvatarFallback className="bg-blue-600/10 text-lg font-semibold text-blue-700 dark:text-blue-300">
+                    {getInitials(profile.name)}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                  <Eye className="size-4.5" />
+                </span>
+              </button>
+            ) : (
+              <Avatar className="size-16 ring-2 ring-blue-600/20">
+                <AvatarFallback className="bg-blue-600/10 text-lg font-semibold text-blue-700 dark:text-blue-300">
+                  {getInitials(profile.name)}
+                </AvatarFallback>
+              </Avatar>
+            )}
 
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -416,6 +441,7 @@ export function ProfileView() {
                     setSaveSuccess(null)
                     setForm((prev) => ({ ...prev, avatarUrl: url }))
                   }}
+                  onPreview={() => setAvatarPreviewOpen(true)}
                   folder="profiles"
                   variant="avatar"
                   label={t.profile.avatarLabel}
@@ -770,6 +796,25 @@ export function ProfileView() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={avatarPreviewOpen} onOpenChange={setAvatarPreviewOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{profile.name}</DialogTitle>
+            <DialogDescription>@{profile.username}</DialogDescription>
+          </DialogHeader>
+          {avatarPreviewUrl && (
+            <div className="flex items-center justify-center overflow-hidden rounded-lg border bg-muted/30 p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={avatarPreviewUrl}
+                alt={profile.name}
+                className="max-h-[70vh] w-auto max-w-full rounded-md object-contain"
+              />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

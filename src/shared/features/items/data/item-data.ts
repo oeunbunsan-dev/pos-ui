@@ -1,14 +1,30 @@
+export interface PosItemUnit {
+  id?: string
+  unitName: string
+  conversionFactor: number
+  barcode: string
+  costPrice: number
+  sellingPrice: number
+  isBaseUnit: boolean
+  isDefaultSale: boolean
+  isDefaultReceive: boolean
+}
+
 export interface PosItem {
   id: string
   name: string
   upc: string
   categoryFullPath: string
+  baseUnit?: string
   costPrice: number
   sellingPrice: number
   quantity: number | null
   lowStockThreshold?: number
   imageUrl?: string | null
   imageTone?: "amber" | "emerald" | "blue" | "rose" | null
+  needsReview?: boolean
+  notes?: string | null
+  units?: PosItemUnit[]
 }
 
 export const ITEM_CATEGORIES = [

@@ -6,6 +6,7 @@ export interface Customer {
   address1: string
   location: string
   avatarUrl?: string | null
+  debtBalance?: number
 }
 
 export const CUSTOMER_LOCATIONS = [

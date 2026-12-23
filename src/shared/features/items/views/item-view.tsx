@@ -3,7 +3,9 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   ChevronRight,
   Copy,
   Download,
@@ -15,6 +17,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Ruler,
   Search,
   Settings,
   Trash2,
@@ -25,9 +28,21 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { toast } from "@/components/ui/toast"
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner"
 import { itemService } from "@/src/shared/apis/services/item.service"
+import {
+  unitService,
+  type MasterUnitRecord,
+  type UnitPresetApiRecord,
+} from "@/src/shared/apis/services/unit.service"
 import type {
   ItemApiRecord,
   ItemCategoryRecord,
@@ -67,11 +82,14 @@ import {
   type ItemFormValues,
 } from "@/src/shared/features/items/components/item-form-dialog"
 import { ItemImportDialog } from "@/src/shared/features/items/components/item-import-dialog"
+import { QuickStockAdjustPopover } from "@/src/shared/features/items/components/quick-stock-adjust-popover"
+import { UnitsManagerView } from "@/src/shared/features/items/components/units-manager-view"
 import {
   formatCurrency,
   ITEM_CATEGORIES,
   type PosItem,
 } from "@/src/shared/features/items/data/item-data"
+import { formatStockBreakdown } from "@/src/shared/features/items/utils/stock-breakdown"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
 const PAGE_SIZE = 9
@@ -104,12 +122,26 @@ function mapItemRecord(record: ItemApiRecord): PosItem {
     name: record.name,
     upc: record.upc ?? "",
     categoryFullPath: record.categoryFullPath,
+    baseUnit: record.baseUnit ?? "pcs",
     costPrice: Number(record.costPrice),
     sellingPrice: Number(record.sellingPrice),
     quantity: record.quantity,
     lowStockThreshold: record.lowStockThreshold ?? 5,
     imageUrl: record.imageUrl ?? null,
     imageTone: null,
+    needsReview: Boolean(record.needsReview),
+    notes: record.notes ?? null,
+    units: (record.units ?? []).map((u) => ({
+      id: u.id,
+      unitName: u.unitName,
+      conversionFactor: u.conversionFactor,
+      barcode: u.barcode ?? "",
+      costPrice: Number(u.costPrice),
+      sellingPrice: Number(u.sellingPrice),
+      isBaseUnit: u.isBaseUnit,
+      isDefaultSale: u.isDefaultSale,
+      isDefaultReceive: u.isDefaultReceive,
+    })),
   }
 }
 
@@ -141,6 +173,7 @@ export function ItemView() {
     }
     return "all"
   })
+  const [needsReviewOnly, setNeedsReviewOnly] = React.useState(false)
   const [currentPage, setCurrentPage] = React.useState(1)
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
   const [visibleColumns, setVisibleColumns] = React.useState<VisibleColumns>({
@@ -157,10 +190,45 @@ export function ItemView() {
   const [importDialogOpen, setImportDialogOpen] = React.useState(false)
   const [printDialogOpen, setPrintDialogOpen] = React.useState(false)
   const [printTargets, setPrintTargets] = React.useState<PosItem[]>([])
+  const [previewItem, setPreviewItem] = React.useState<{
+    name: string
+    imageUrl: string
+    category?: string
+    upc?: string
+  } | null>(null)
   const [editingItem, setEditingItem] = React.useState<PosItem | null>(null)
   const [scannedUpc, setScannedUpc] = React.useState("")
   const [apiCategories, setApiCategories] = React.useState<string[]>([])
   const [categoryRefreshKey, setCategoryRefreshKey] = React.useState(0)
+  const [activeTab, setActiveTab] = React.useState<"items" | "units">("items")
+  const [masterUnits, setMasterUnits] = React.useState<MasterUnitRecord[]>([])
+  const [unitPresets, setUnitPresets] = React.useState<UnitPresetApiRecord[]>([])
+  const [isLoadingUnits, setIsLoadingUnits] = React.useState(true)
+
+  React.useEffect(() => {
+    let isCurrentRequest = true
+
+    Promise.all([unitService.listUnits(), unitService.listPresets()])
+      .then(([unitsList, presetsList]) => {
+        if (!isCurrentRequest) return
+        setMasterUnits(unitsList)
+        setUnitPresets(presetsList)
+      })
+      .catch((error) => {
+        if (isCurrentRequest) {
+          console.error("Error fetching master units:", error)
+        }
+      })
+      .finally(() => {
+        if (isCurrentRequest) {
+          setIsLoadingUnits(false)
+        }
+      })
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [])
 
   React.useEffect(() => {
     let isCurrentRequest = true
@@ -229,6 +297,7 @@ export function ItemView() {
           field: fieldFilter,
           category: categoryFilter === "all" ? undefined : categoryFilter,
           stockStatus: stockFilter === "all" ? undefined : stockFilter,
+          needsReview: needsReviewOnly ? true : undefined,
           page: currentPage,
           limit: PAGE_SIZE,
         })
@@ -261,6 +330,7 @@ export function ItemView() {
     categoryFilter,
     currentPage,
     fieldFilter,
+    needsReviewOnly,
     refreshKey,
     stockFilter,
   ])
@@ -391,6 +461,39 @@ export function ItemView() {
     }
   }
 
+  const handleQuickStockAdjust = async (
+    item: PosItem,
+    nextQuantity: number,
+    reasonLabel: string
+  ) => {
+    try {
+      const updated = await itemService.updateItem(item.id, {
+        quantity: nextQuantity,
+      })
+      const mapped = mapItemRecord(updated)
+      setItems((prev) =>
+        prev.map((existing) => (existing.id === item.id ? mapped : existing))
+      )
+      const breakdown = formatStockBreakdown(
+        nextQuantity,
+        item.units,
+        item.baseUnit
+      )
+      toast.add({
+        type: "success",
+        title: t.items.stockAdjustedSuccess,
+        description: `${item.name} → ${breakdown.formatted} (${reasonLabel})`,
+      })
+    } catch (error) {
+      console.error("Error adjusting item stock:", error)
+      toast.add({
+        type: "error",
+        title: t.items.saveError,
+      })
+      throw error
+    }
+  }
+
   const handleDeleteItem = async (id: string) => {
     try {
       await itemService.deleteItem(id)
@@ -465,11 +568,16 @@ export function ItemView() {
     setVisibleColumns((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  const renderQuantity = (qty: number | null, threshold = 5) => {
+  const renderQuantity = (
+    qty: number | null,
+    threshold = 5,
+    units?: PosItem["units"],
+    baseUnit?: string
+  ) => {
     if (qty === null) {
       return (
         <span className="text-xs text-muted-foreground/75">
-          {t.items.notSet}
+          {t.items.stockUntracked}
         </span>
       )
     }
@@ -483,20 +591,35 @@ export function ItemView() {
         </Badge>
       )
     }
-    if (qty <= threshold) {
+    const breakdown = formatStockBreakdown(qty, units, baseUnit)
+    const badgeClass =
+      qty <= threshold
+        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+        : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+
+    if (breakdown.hasPackagingBreakdown) {
       return (
-        <Badge
-          variant="secondary"
-          className="h-5 rounded-full bg-amber-500/15 px-2 text-xs font-medium text-amber-700 tabular-nums dark:text-amber-300"
+        <div
+          className="flex flex-col items-start gap-0.5"
+          title={breakdown.baseFormatted}
         >
-          {qty}
-        </Badge>
+          <Badge
+            variant="secondary"
+            className={`h-5 rounded-full px-2 text-xs font-medium tabular-nums ${badgeClass}`}
+          >
+            {breakdown.formatted}
+          </Badge>
+          <span className="pl-1 text-[10px] text-muted-foreground tabular-nums">
+            {breakdown.baseFormatted}
+          </span>
+        </div>
       )
     }
+
     return (
       <Badge
         variant="secondary"
-        className="h-5 rounded-full bg-emerald-500/10 px-2 text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-300"
+        className={`h-5 rounded-full px-2 text-xs font-medium tabular-nums ${badgeClass}`}
       >
         {qty}
       </Badge>
@@ -513,6 +636,61 @@ export function ItemView() {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Sub-navigation Tabs: All Items | Units & Presets */}
+      <div className="flex items-center gap-1.5 self-start rounded-xl border bg-card p-1 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setActiveTab("items")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+            activeTab === "items"
+              ? "bg-blue-600 text-white shadow-2xs"
+              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          }`}
+        >
+          <Package className="size-3.5" />
+          <span>{t.items.tabAllItems}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("units")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+            activeTab === "units"
+              ? "bg-blue-600 text-white shadow-2xs"
+              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          }`}
+        >
+          <Ruler className="size-3.5" />
+          <span>{t.items.tabUnits}</span>
+          {masterUnits.length > 0 && (
+            <span
+              className={`rounded-full px-1.5 py-0 text-[10px] tabular-nums ${
+                activeTab === "units"
+                  ? "bg-white/20 text-white"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {masterUnits.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "units" ? (
+        <UnitsManagerView
+          units={masterUnits}
+          presets={unitPresets}
+          categories={apiCategories}
+          isLoading={isLoadingUnits}
+          onUnitsChange={setMasterUnits}
+          onPresetsChange={setUnitPresets}
+          onCategoryCreated={(catName) => {
+            setApiCategories((prev) =>
+              prev.includes(catName) ? prev : [...prev, catName]
+            )
+          }}
+        />
+      ) : (
+        <>
       {/* Top Toolbar */}
       <div className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 shadow-2xs xl:flex-row xl:items-end xl:justify-between">
         <form
@@ -615,6 +793,23 @@ export function ItemView() {
               </SelectContent>
             </Select>
           </div>
+
+          <Button
+            type="button"
+            variant={needsReviewOnly ? "default" : "outline"}
+            onClick={() => {
+              setNeedsReviewOnly((prev) => !prev)
+              setCurrentPage(1)
+            }}
+            className={`h-9 gap-1.5 px-3 text-xs ${
+              needsReviewOnly
+                ? "bg-amber-600 text-white hover:bg-amber-700"
+                : "text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+            }`}
+          >
+            <AlertTriangle className="size-3.5" />
+            <span>{t.items.needsReview}</span>
+          </Button>
 
           <Button
             type="submit"
@@ -963,6 +1158,28 @@ export function ItemView() {
                                 <Pencil className="size-3.5" />
                                 <span>{t.items.edit}</span>
                               </DropdownMenuItem>
+                              {item.needsReview && (
+                                <DropdownMenuItem
+                                  onClick={async () => {
+                                    try {
+                                      await itemService.updateItem(item.id, {
+                                        needsReview: false,
+                                      })
+                                      setRefreshKey((prev) => prev + 1)
+                                      toast.add({
+                                        type: "success",
+                                        title: t.items.markedReviewed,
+                                        description: item.name,
+                                      })
+                                    } catch (error) {
+                                      console.error("Error marking reviewed:", error)
+                                    }
+                                  }}
+                                >
+                                  <CheckCircle2 className="size-3.5 text-emerald-600" />
+                                  <span>{t.items.markReviewed}</span>
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuItem
                                 onClick={() => handleDuplicateItem(item)}
                               >
@@ -1002,13 +1219,38 @@ export function ItemView() {
                       </TableCell>
 
                       <TableCell>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(item)}
-                          className="font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
-                        >
-                          {item.name}
-                        </button>
+                        <div className="flex flex-col items-start gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(item)}
+                              className="font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
+                            >
+                              {item.name}
+                            </button>
+                            {item.needsReview && (
+                              <Badge className="gap-1 rounded-full bg-amber-500/15 px-2 py-0 text-[10px] font-medium text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300">
+                                <AlertTriangle className="size-2.5" />
+                                {t.items.needsReview}
+                              </Badge>
+                            )}
+                          </div>
+                          {item.units && item.units.length > 1 && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {item.units
+                                .filter((u) => !u.isBaseUnit)
+                                .map((u) => (
+                                  <Badge
+                                    key={u.id ?? u.unitName}
+                                    variant="outline"
+                                    className="h-4.5 rounded px-1.5 text-[10px] font-normal text-muted-foreground tabular-nums"
+                                  >
+                                    {u.unitName} ×{u.conversionFactor}
+                                  </Badge>
+                                ))}
+                            </div>
+                          )}
+                        </div>
                       </TableCell>
 
                       {visibleColumns.upc && (
@@ -1052,34 +1294,64 @@ export function ItemView() {
 
                       {visibleColumns.quantity && (
                         <TableCell>
-                          {renderQuantity(
-                            item.quantity,
-                            item.lowStockThreshold
-                          )}
+                          <QuickStockAdjustPopover
+                            item={item}
+                            onAdjust={handleQuickStockAdjust}
+                          >
+                            {renderQuantity(
+                              item.quantity,
+                              item.lowStockThreshold,
+                              item.units,
+                              item.baseUnit
+                            )}
+                          </QuickStockAdjustPopover>
                         </TableCell>
                       )}
 
                       {visibleColumns.image && (
                         <TableCell className="pr-5 text-right">
                           <div className="flex justify-end">
-                            {resolveImageUrl(item.imageUrl) ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={resolveImageUrl(item.imageUrl)}
-                                alt={item.name}
-                                className="size-9 rounded-lg border object-cover"
-                              />
-                            ) : item.imageTone ? (
-                              <div
-                                className={`flex size-9 items-center justify-center rounded-lg ${THUMBNAIL_TONES[item.imageTone]}`}
-                              >
-                                <Package className="size-4" />
-                              </div>
-                            ) : (
-                              <div className="flex size-9 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground/50">
-                                <ImageIcon className="size-4" />
-                              </div>
-                            )}
+                            {(() => {
+                              const resolvedUrl = resolveImageUrl(item.imageUrl)
+                              if (resolvedUrl) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewItem({
+                                        name: item.name,
+                                        imageUrl: resolvedUrl,
+                                        category: item.categoryFullPath,
+                                        upc: item.upc,
+                                      })
+                                    }
+                                    aria-label={`Preview image for ${item.name}`}
+                                    className="group relative size-9 cursor-zoom-in overflow-hidden rounded-lg border transition-all hover:ring-2 hover:ring-blue-500/40 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={resolvedUrl}
+                                      alt={item.name}
+                                      className="size-full object-cover transition-transform duration-150 group-hover:scale-105"
+                                    />
+                                  </button>
+                                )
+                              }
+                              if (item.imageTone) {
+                                return (
+                                  <div
+                                    className={`flex size-9 items-center justify-center rounded-lg ${THUMBNAIL_TONES[item.imageTone]}`}
+                                  >
+                                    <Package className="size-4" />
+                                  </div>
+                                )
+                              }
+                              return (
+                                <div className="flex size-9 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground/50">
+                                  <ImageIcon className="size-4" />
+                                </div>
+                              )
+                            })()}
                           </div>
                         </TableCell>
                       )}
@@ -1091,6 +1363,8 @@ export function ItemView() {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
 
       <ItemFormDialog
         key={`${editingItem?.id ?? "new"}-${scannedUpc}-${dialogOpen ? "open" : "closed"}`}
@@ -1099,6 +1373,14 @@ export function ItemView() {
         editingItem={editingItem}
         initialUpc={scannedUpc}
         categories={categoryOptions}
+        masterUnits={masterUnits}
+        unitPresets={unitPresets}
+        onUnitPresetCreated={(created) =>
+          setUnitPresets((prev) => [...prev, created])
+        }
+        onUnitPresetDeleted={(presetId) =>
+          setUnitPresets((prev) => prev.filter((p) => p.id !== presetId))
+        }
         onCategoryCreated={handleCategoryCreated}
         onSubmit={handleSaveItem}
       />
@@ -1107,6 +1389,7 @@ export function ItemView() {
         key={importDialogOpen ? "import-open" : "import-closed"}
         open={importDialogOpen}
         onOpenChange={setImportDialogOpen}
+        categories={categoryOptions}
         onImported={() => {
           setCurrentPage(1)
           setRefreshKey((prev) => prev + 1)
@@ -1126,6 +1409,38 @@ export function ItemView() {
         onOpenChange={setCategoryDialogOpen}
         onCreated={handleCategoryCreated}
       />
+
+      <Dialog
+        open={Boolean(previewItem)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewItem(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {previewItem && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="pr-6">{previewItem.name}</DialogTitle>
+                {(previewItem.category || previewItem.upc) && (
+                  <DialogDescription>
+                    {[previewItem.category, previewItem.upc]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </DialogDescription>
+                )}
+              </DialogHeader>
+              <div className="flex items-center justify-center overflow-hidden rounded-lg border bg-muted/30 p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewItem.imageUrl}
+                  alt={previewItem.name}
+                  className="max-h-[70vh] w-auto max-w-full rounded-md object-contain"
+                />
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

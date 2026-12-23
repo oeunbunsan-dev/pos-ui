@@ -7,9 +7,11 @@ import {
   ChevronRight,
   ChevronsRight,
   Download,
+  History,
   MoreHorizontal,
   Pencil,
   Plus,
+  Scale,
   Search,
   Settings,
   Trash2,
@@ -51,6 +53,8 @@ import {
   SupplierFormDialog,
   type SupplierFormValues,
 } from "@/src/shared/features/suppliers/components/supplier-form-dialog"
+import { SupplierHistoryDialog } from "@/src/shared/features/suppliers/components/supplier-history-dialog"
+import { SupplierPriceComparisonDialog } from "@/src/shared/features/suppliers/components/supplier-price-comparison-dialog"
 import {
   SUPPLIER_LOCATIONS,
   type Supplier,
@@ -109,6 +113,41 @@ export function SupplierView() {
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [editingSupplier, setEditingSupplier] =
     React.useState<Supplier | null>(null)
+  const [historySupplier, setHistorySupplier] = React.useState<Supplier | null>(
+    null
+  )
+  const [compareOpen, setCompareOpen] = React.useState(false)
+  const [compareSupplierId, setCompareSupplierId] = React.useState<
+    string | undefined
+  >(undefined)
+  const [compareItemSearch, setCompareItemSearch] = React.useState<
+    string | undefined
+  >(undefined)
+  const [allSuppliers, setAllSuppliers] = React.useState<Supplier[]>([])
+
+  React.useEffect(() => {
+    let active = true
+    supplierService
+      .getSuppliers({ page: 1, limit: 100 })
+      .then((res) => {
+        if (active) setAllSuppliers(res.data.map(mapSupplierRecord))
+      })
+      .catch(() => {
+        // Ignore; falls back to current page suppliers
+      })
+    return () => {
+      active = false
+    }
+  }, [refreshKey])
+
+  const handleOpenCompare = (opts?: {
+    supplierId?: string
+    itemSearch?: string
+  }) => {
+    setCompareSupplierId(opts?.supplierId)
+    setCompareItemSearch(opts?.itemSearch)
+    setCompareOpen(true)
+  }
 
   React.useEffect(() => {
     let isCurrentRequest = true
@@ -341,6 +380,16 @@ export function SupplierView() {
         </form>
 
         <div className="flex items-center gap-2 self-end lg:self-auto">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleOpenCompare()}
+            className="h-9 gap-1.5 px-3.5 shadow-2xs"
+          >
+            <Scale className="size-4 text-blue-600" />
+            <span>{t.suppliers.comparePrices}</span>
+          </Button>
+
           <Button
             type="button"
             onClick={handleOpenCreate}
@@ -627,7 +676,21 @@ export function SupplierView() {
                             >
                               <MoreHorizontal className="size-3.5" />
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="w-36">
+                            <DropdownMenuContent align="start" className="w-44">
+                              <DropdownMenuItem
+                                onClick={() => setHistorySupplier(supplier)}
+                              >
+                                <History className="size-3.5" />
+                                <span>{t.suppliers.historyAction}</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  handleOpenCompare({ supplierId: supplier.id })
+                                }
+                              >
+                                <Scale className="size-3.5" />
+                                <span>{t.suppliers.comparePrices}</span>
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => handleOpenEdit(supplier)}
                               >
@@ -659,7 +722,8 @@ export function SupplierView() {
                         <div className="flex flex-col">
                           <button
                             type="button"
-                            onClick={() => handleOpenEdit(supplier)}
+                            onClick={() => setHistorySupplier(supplier)}
+                            title={t.suppliers.historyAction}
                             className="w-fit text-left font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
                           >
                             {supplier.companyName}
@@ -757,6 +821,24 @@ export function SupplierView() {
         onOpenChange={setDialogOpen}
         editingSupplier={editingSupplier}
         onSubmit={handleSaveSupplier}
+      />
+
+      <SupplierHistoryDialog
+        supplier={historySupplier}
+        open={Boolean(historySupplier)}
+        onOpenChange={(open) => {
+          if (!open) setHistorySupplier(null)
+        }}
+        onEditSupplier={(s) => handleOpenEdit(s)}
+        onComparePrices={(opts) => handleOpenCompare(opts)}
+      />
+
+      <SupplierPriceComparisonDialog
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        suppliers={allSuppliers.length > 0 ? allSuppliers : suppliers}
+        initialSupplierId={compareSupplierId}
+        initialSearch={compareItemSearch}
       />
     </div>
   )

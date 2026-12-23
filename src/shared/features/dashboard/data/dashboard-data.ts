@@ -7,6 +7,7 @@ import {
   Gauge,
   IdCard,
   Package,
+  Ruler,
   ScrollText,
   ShieldCheck,
   ShoppingCart,
@@ -19,6 +20,7 @@ export type NavSectionId =
   | "dashboard"
   | "customers"
   | "items"
+  | "units"
   | "suppliers"
   | "reports"
   | "receiving"
@@ -61,6 +63,14 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/items",
     description: "Manage products, pricing, categories, and stock levels",
     icon: Package,
+    permissionModule: "items",
+  },
+  {
+    id: "units",
+    label: "Unit Config",
+    href: "/units",
+    description: "Configure master units, category & brand packaging presets, and assign units to items",
+    icon: Ruler,
     permissionModule: "items",
   },
   {

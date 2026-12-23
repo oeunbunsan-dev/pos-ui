@@ -1,4 +1,5 @@
 import { apiInstance } from "../core"
+import { notifyStockAlertsUpdated } from "@/src/shared/utils/stock-alerts-events"
 
 export type ItemSearchField = "all" | "name" | "upc" | "category"
 
@@ -14,8 +15,34 @@ export interface ItemListParams {
   field?: ItemSearchField
   category?: string
   stockStatus?: ItemStockStatus
+  needsReview?: boolean
   page?: number
   limit?: number
+}
+
+export interface ItemUnitApiRecord {
+  id: string
+  itemId: string
+  unitName: string
+  conversionFactor: number
+  barcode?: string | null
+  costPrice: number | string
+  sellingPrice: number | string
+  isBaseUnit: boolean
+  isDefaultSale: boolean
+  isDefaultReceive: boolean
+}
+
+export interface ItemUnitInput {
+  id?: string
+  unitName: string
+  conversionFactor: number
+  barcode?: string | null
+  costPrice: number
+  sellingPrice: number
+  isBaseUnit?: boolean
+  isDefaultSale?: boolean
+  isDefaultReceive?: boolean
 }
 
 export interface ItemApiRecord {
@@ -23,23 +50,111 @@ export interface ItemApiRecord {
   name: string
   upc?: string | null
   categoryFullPath: string
+  baseUnit?: string
   costPrice: number | string
   sellingPrice: number | string
   quantity: number | null
   lowStockThreshold?: number
   imageUrl?: string | null
   isKit?: boolean
+  needsReview?: boolean
+  notes?: string | null
+  units?: ItemUnitApiRecord[]
+  matchedUnit?: ItemUnitApiRecord | null
 }
 
 export interface ItemInput {
   name: string
   upc?: string
   categoryFullPath: string
+  baseUnit?: string
   costPrice: number
   sellingPrice: number
   quantity: number | null
   lowStockThreshold?: number
   imageUrl?: string | null
+  needsReview?: boolean
+  notes?: string | null
+  units?: ItemUnitInput[]
+}
+
+export type BulkImportMode = "create_only" | "upsert_by_upc" | "upsert_by_name"
+export type BulkImportStockMode = "add_stock" | "replace_stock" | "keep_stock"
+
+export interface MatchImportCandidate {
+  id: string
+  name: string
+  upc: string | null
+  baseUnit: string
+  costPrice: number
+  sellingPrice: number
+  quantity: number | null
+  confidence: number
+  costDiff: number
+}
+
+export type MatchImportType =
+  | "supplier_alias"
+  | "exact_upc"
+  | "exact_name"
+  | "suggested"
+  | "none"
+
+export interface MatchImportRowResult {
+  rowKey: string
+  matchType: MatchImportType
+  matchedItem: MatchImportCandidate | null
+  suggestions: MatchImportCandidate[]
+}
+
+export interface MatchImportResponse {
+  matches: MatchImportRowResult[]
+}
+
+export interface BulkImportItemRowInput {
+  sourceNo?: string | null
+  matchedItemId?: string | null
+  supplierSku?: string | null
+  supplierItemName?: string | null
+  name: string
+  upc?: string | null
+  categoryFullPath?: string
+  baseUnit?: string
+  costPrice?: number
+  sellingPrice?: number
+  quantity?: number | null
+  lowStockThreshold?: number
+  needsReview?: boolean
+  notes?: string | null
+}
+
+export interface BulkImportItemsInput {
+  supplierId?: string | null
+  mode?: BulkImportMode
+  stockMode?: BulkImportStockMode
+  autoGenerateUpc?: boolean
+  defaultCategory?: string
+  defaultBaseUnit?: string
+  items: BulkImportItemRowInput[]
+}
+
+export interface BulkImportItemsResponse {
+  summary: {
+    total: number
+    created: number
+    updated: number
+    skipped: number
+    failed: number
+  }
+  results: Array<{
+    index: number
+    sourceNo: string | null
+    name: string
+    status: "created" | "updated" | "skipped" | "failed"
+    itemId?: string
+    upc?: string | null
+    error?: string
+  }>
 }
 
 export interface ItemListResponse {
@@ -177,6 +292,7 @@ class ItemService {
 
   createItem = async (itemData: ItemInput): Promise<ItemApiRecord> => {
     const response = await apiInstance.post<ItemApiRecord>("/items", itemData)
+    notifyStockAlertsUpdated()
     return response.data
   }
 
@@ -193,21 +309,58 @@ class ItemService {
       `/items/${itemId}`,
       itemData,
     )
+    notifyStockAlertsUpdated()
     return response.data
   }
 
   deleteItem = async (itemId: string): Promise<void> => {
     await apiInstance.delete(`/items/${itemId}`)
+    notifyStockAlertsUpdated()
   }
 
   bulkDeleteItems = async (itemIds: string[]): Promise<void> => {
     await apiInstance.post("/items/bulk-delete", { ids: itemIds })
+    notifyStockAlertsUpdated()
+  }
+
+  matchImportRows = async (payload: {
+    supplierId?: string | null
+    rows: Array<{
+      rowKey: string
+      upc?: string | null
+      name: string
+      costPrice?: number
+    }>
+  }): Promise<MatchImportResponse> => {
+    const response = await apiInstance.post<
+      { data: MatchImportResponse } | MatchImportResponse
+    >("/items/match-import", payload)
+    const body = response.data
+    if (body && typeof body === "object" && "data" in body && body.data) {
+      return body.data
+    }
+    return body as MatchImportResponse
+  }
+
+  bulkImportItems = async (
+    payload: BulkImportItemsInput,
+  ): Promise<BulkImportItemsResponse> => {
+    const response = await apiInstance.post<
+      { data: BulkImportItemsResponse } | BulkImportItemsResponse
+    >("/items/bulk-import", payload)
+    notifyStockAlertsUpdated()
+    const body = response.data
+    if (body && typeof body === "object" && "data" in body && body.data) {
+      return body.data
+    }
+    return body as BulkImportItemsResponse
   }
 
   duplicateItem = async (itemId: string): Promise<ItemApiRecord> => {
     const response = await apiInstance.post<ItemApiRecord>(
       `/items/${itemId}/duplicate`,
     )
+    notifyStockAlertsUpdated()
     return response.data
   }
 

@@ -16,6 +16,7 @@ export interface TranslationDictionary {
     dashboard: string
     customers: string
     items: string
+    units: string
     suppliers: string
     reports: string
     receiving: string
@@ -30,6 +31,7 @@ export interface TranslationDictionary {
     dashboard: string
     customers: string
     items: string
+    units: string
     suppliers: string
     reports: string
     receiving: string
@@ -88,6 +90,10 @@ export interface TranslationDictionary {
     viewAll: string
     healthyTitle: string
     healthyDesc: string
+    sendToTelegram: string
+    sendingToTelegram: string
+    sentToTelegram: string
+    sendToTelegramFailed: string
   }
   common: {
     backToDashboard: string
@@ -116,6 +122,26 @@ export interface TranslationDictionary {
       koulenDesc: string
       googleSansDesc: string
       interDesc: string
+    }
+    exchangeRate: {
+      cardTitle: string
+      cardDesc: string
+      currentRateLabel: string
+      manualInputLabel: string
+      manualInputHint: string
+      syncButton: string
+      syncingButton: string
+      saveButton: string
+      savingButton: string
+      syncedSuccess: string
+      syncFallbackTitle: string
+      syncFallbackDesc: string
+      savedSuccess: string
+      saveError: string
+      invalidRange: string
+      sourceManual: string
+      sourceSynced: string
+      presetsLabel: string
     }
     appearance: {
       sidebarCardTitle: string
@@ -229,6 +255,19 @@ export interface TranslationDictionary {
     saveChanges: string
     createCustomer: string
     saveError: string
+    purchaseHistory: string
+    purchaseHistoryLoadError: string
+    debtAction: string
+    totalOrders: string
+    totalSpent: string
+    itemsBought: string
+    outstandingDebt: string
+    completedLabel: string
+    refundedLabel: string
+    ordersCount: string
+    lineItemsLabel: string
+    noPurchasesTitle: string
+    noPurchasesDesc: string
   }
   items: {
     searchPlaceholder: string
@@ -294,6 +333,21 @@ export interface TranslationDictionary {
     importingProgress: string
     startImport: string
     importCompleteTitle: string
+    needsReview: string
+    markReviewed: string
+    markedReviewed: string
+    unitLabel: string
+    importDefaultCategory: string
+    importDefaultUnit: string
+    importMarkupPercent: string
+    importApplyMarkup: string
+    importDuplicateMode: string
+    importModeUpsertName: string
+    importModeUpsertUpc: string
+    importModeCreateOnly: string
+    importDuplicatesBadge: string
+    importMathMismatch: string
+    importMergeDuplicates: string
     scanCreateHint: string
     printLabelsTitle: string
     printLabelsDesc: string
@@ -317,15 +371,84 @@ export interface TranslationDictionary {
     lowStockThreshold: string
     lowStockThresholdPlaceholder: string
     restock: string
+    baseUnit: string
+    baseUnitPlaceholder: string
+    packagingUnits: string
+    packagingUnitsDesc: string
+    addUnit: string
+    unitName: string
+    unitNamePlaceholder: string
+    conversionFactor: string
+    unitBarcode: string
+    unitBarcodePlaceholder: string
+    noExtraUnits: string
+    unitsBadge: string
+    trackStock: string
+    trackStockDesc: string
+    untrackedStockHint: string
+    stockInputUnit: string
+    extraBaseUnits: string
+    totalInBaseUnit: string
+    applyToBasePricing: string
+    perBaseUnit: string
+    quickMargin: string
+    profitLabel: string
+    unitPresets: string
+    savePreset: string
+    presetNamePlaceholder: string
+    presetSaved: string
+    quickAdjustTitle: string
+    adjustAdd: string
+    adjustRemove: string
+    adjustSet: string
+    adjustReason: string
+    reasonStockTake: string
+    reasonDamaged: string
+    reasonExpired: string
+    reasonGift: string
+    reasonReturn: string
+    reasonOther: string
+    newStockPreview: string
+    applyAdjust: string
+    stockAdjustedSuccess: string
+    clickToAdjustStock: string
+    tabAllItems: string
+    tabUnits: string
+    masterUnitsTitle: string
+    masterUnitsDesc: string
+    newMasterUnit: string
+    editMasterUnit: string
+    unitShortName: string
+    unitShortNamePlaceholder: string
+    unitDefaultFactor: string
+    unitDescription: string
+    unitDescriptionPlaceholder: string
+    unitCreated: string
+    unitUpdated: string
+    unitDeleted: string
+    sharedPresetsTitle: string
+    sharedPresetsDesc: string
+    newPreset: string
+    editPreset: string
+    presetDeleted: string
+    presetUpdated: string
+    noUnitsYet: string
+    noPresetsYet: string
+    selectUnitPreset: string
+    presetNone: string
+    presetCustom: string
   }
   sales: {
     searchPlaceholder: string
     allCategories: string
     inStock: string
     outOfStock: string
+    unit: string
+    unitsAvailable: string
     lowStock: string
     inStockOnly: string
     cartTitle: string
+    currency: string
     itemsCount: string
     customerLabel: string
     walkInCustomer: string
@@ -333,6 +456,8 @@ export interface TranslationDictionary {
     emptyCartDesc: string
     subtotal: string
     discount: string
+    itemDiscount: string
+    itemDiscounts: string
     tax: string
     total: string
     paymentMethod: string
@@ -340,6 +465,8 @@ export interface TranslationDictionary {
     khqr: string
     card: string
     amountReceived: string
+    totalReceived: string
+    stillOwed: string
     exact: string
     changeDue: string
     clearCart: string
@@ -400,6 +527,63 @@ export interface TranslationDictionary {
     createSupplier: string
     saveError: string
     requestError: string
+    historyAction: string
+    comparePrices: string
+    historyLoadError: string
+    comparisonLoadError: string
+    tabReceivingHistory: string
+    tabSuppliedItems: string
+    totalOrders: string
+    totalPurchased: string
+    unitsAndItems: string
+    payableBalance: string
+    returnsLabel: string
+    itemsCountLabel: string
+    filterAll: string
+    filterReceive: string
+    filterReturn: string
+    poNumber: string
+    date: string
+    mode: string
+    payment: string
+    employee: string
+    totalCost: string
+    itemName: string
+    unit: string
+    qty: string
+    unitCost: string
+    baseCost: string
+    lineTotal: string
+    noHistoryTitle: string
+    noHistoryDesc: string
+    noSuppliedItemsTitle: string
+    noSuppliedItemsDesc: string
+    lastPrice: string
+    priceRange: string
+    totalQty: string
+    ordersCount: string
+    marketComparison: string
+    bestPrice: string
+    onlySupplier: string
+    higherThanBest: string
+    compareAction: string
+    comparisonTitle: string
+    comparisonDesc: string
+    trackedItems: string
+    comparableItems: string
+    avgSpread: string
+    searchItemsPlaceholder: string
+    allSuppliers: string
+    onlyMultiSupplierLabel: string
+    suppliersCount: string
+    potentialSavings: string
+    noComparisonTitle: string
+    noComparisonDesc: string
+    lastOrder: string
+    diffFromBest: string
+    previous: string
+    next: string
+    pageOf: string
   }
   reports: {
     subtitle: string
@@ -479,6 +663,12 @@ export interface TranslationDictionary {
     statusCol: string
     statusReceived: string
     statusReturned: string
+    importCsvButton: string
+    importCsvTitle: string
+    importCsvDesc: string
+    importMatchedBadge: string
+    importNewItemBadge: string
+    importLoadLines: string
   }
   employees: {
     searchPlaceholder: string
@@ -620,6 +810,15 @@ export interface TranslationDictionary {
     reloadRegister: string
     tryAgain: string
     backToDashboard: string
+  }
+  notFound: {
+    badge: string
+    title: string
+    description: string
+    requestedPath: string
+    goBack: string
+    backToDashboard: string
+    quickLinksLabel: string
   }
 }
 

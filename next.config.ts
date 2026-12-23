@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  output: "standalone",
   reactStrictMode: false, // Set it to false to prevent double rendering of components in development mode
   experimental: {
     agentFeedback: true,

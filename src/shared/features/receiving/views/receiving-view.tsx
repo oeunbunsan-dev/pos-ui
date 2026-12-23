@@ -7,7 +7,9 @@ import {
   Building2,
   CheckCircle2,
   CloudDownload,
+  FileSpreadsheet,
   Landmark,
+  Loader2,
   Minus,
   Package,
   Plus,
@@ -49,24 +51,26 @@ import {
   itemService,
   type ItemApiRecord,
 } from "@/src/shared/apis/services/item.service"
+import {
+  receivingService,
+  type ReceivingApiRecord,
+} from "@/src/shared/apis/services/receiving.service"
+import { supplierService } from "@/src/shared/apis/services/supplier.service"
 import { CUSTOMER_LOCATIONS } from "@/src/shared/features/customer/data/customer-data"
-import {
-  INITIAL_ITEMS,
-  type PosItem,
-} from "@/src/shared/features/items/data/item-data"
-import {
-  INITIAL_RECEIVING_HISTORY,
-  type ReceivingLine,
-  type ReceivingMode,
-  type ReceivingPaymentType,
-  type ReceivingRecord,
+import type { PosItem } from "@/src/shared/features/items/data/item-data"
+import { ReceivingImportDialog } from "@/src/shared/features/receiving/components/receiving-import-dialog"
+import type {
+  ReceivingLine,
+  ReceivingMode,
+  ReceivingPaymentType,
+  ReceivingRecord,
 } from "@/src/shared/features/receiving/data/receiving-data"
 import {
   formatKhr,
   formatUsd,
 } from "@/src/shared/features/sales/data/sale-data"
-import { INITIAL_SUPPLIERS } from "@/src/shared/features/suppliers/data/supplier-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
+import { notifyStockAlertsUpdated } from "@/src/shared/utils/stock-alerts-events"
 
 function mapApiItemToPosItem(record: ItemApiRecord): PosItem {
   const parsedCost = Number(record.costPrice)
@@ -76,10 +80,34 @@ function mapApiItemToPosItem(record: ItemApiRecord): PosItem {
     name: record.name,
     upc: record.upc ?? "",
     categoryFullPath: record.categoryFullPath,
+    baseUnit: record.baseUnit ?? "pcs",
     costPrice: Number.isNaN(parsedCost) ? 0 : parsedCost,
     sellingPrice: Number.isNaN(parsedSelling) ? 0 : parsedSelling,
     quantity: record.quantity,
     imageTone: null,
+  }
+}
+
+function mapApiReceivingToRecord(rec: ReceivingApiRecord): ReceivingRecord {
+  const dt = new Date(rec.createdAt)
+  return {
+    id: rec.id,
+    poNumber: rec.poNumber,
+    date: Number.isNaN(dt.getTime())
+      ? rec.createdAt
+      : dt.toLocaleString("en-US", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }),
+    supplierName: rec.supplierName ?? "Supplier",
+    location: rec.location,
+    totalUnits: rec.totalUnits,
+    totalCost: rec.totalCost,
+    paymentType: rec.paymentType,
+    mode: rec.mode,
   }
 }
 
@@ -88,18 +116,20 @@ export function ReceivingView() {
 
   const [mode, setMode] = React.useState<ReceivingMode>("receive")
   const [searchQuery, setSearchQuery] = React.useState("")
+  const [catalogItems, setCatalogItems] = React.useState<PosItem[]>([])
+  const [supplierOptions, setSupplierOptions] = React.useState<
+    Array<{ id: string; companyName: string }>
+  >([])
   const [lines, setLines] = React.useState<ReceivingLine[]>([])
-  const [supplierId, setSupplierId] = React.useState<string>(
-    INITIAL_SUPPLIERS[0].id
-  )
-  const [referenceNo, setReferenceNo] = React.useState("PO-2026-0412")
+  const [supplierId, setSupplierId] = React.useState<string>("")
+  const [referenceNo, setReferenceNo] = React.useState("")
   const [location, setLocation] = React.useState<string>(CUSTOMER_LOCATIONS[0])
   const [paymentType, setPaymentType] =
     React.useState<ReceivingPaymentType>("bank")
   const [notes, setNotes] = React.useState("")
-  const [history, setHistory] = React.useState<ReceivingRecord[]>(
-    INITIAL_RECEIVING_HISTORY
-  )
+  const [history, setHistory] = React.useState<ReceivingRecord[]>([])
+  const [importDialogOpen, setImportDialogOpen] = React.useState(false)
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
   const [successMessage, setSuccessMessage] = React.useState<string | null>(
     null
   )
@@ -151,22 +181,57 @@ export function ReceivingView() {
     }
   }, [])
 
+  React.useEffect(() => {
+    let cancelled = false
+
+    Promise.allSettled([
+      itemService.listItems({ limit: 100 }),
+      supplierService.getSuppliers({ limit: 100 }),
+      receivingService.listReceivings({ limit: 20 }),
+    ]).then(([itemsRes, suppliersRes, receivingsRes]) => {
+      if (cancelled) return
+      if (itemsRes.status === "fulfilled") {
+        setCatalogItems(itemsRes.value.data.map(mapApiItemToPosItem))
+      }
+      if (suppliersRes.status === "fulfilled") {
+        const mapped = suppliersRes.value.data.map((s) => ({
+          id: s.id,
+          companyName: s.companyName,
+        }))
+        setSupplierOptions(mapped)
+        setSupplierId((prev) =>
+          prev && mapped.some((s) => s.id === prev) ? prev : (mapped[0]?.id ?? "")
+        )
+      }
+      if (receivingsRes.status === "fulfilled") {
+        setHistory(receivingsRes.value.data.map(mapApiReceivingToRecord))
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const matchingItems = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    if (!query) return INITIAL_ITEMS.slice(0, 6)
-    return INITIAL_ITEMS.filter(
-      (item) =>
-        item.name.toLowerCase().includes(query) ||
-        item.upc.toLowerCase().includes(query) ||
-        item.categoryFullPath.toLowerCase().includes(query)
-    ).slice(0, 6)
-  }, [searchQuery])
+    if (!query) return catalogItems.slice(0, 6)
+    return catalogItems
+      .filter(
+        (item) =>
+          item.name.toLowerCase().includes(query) ||
+          item.upc.toLowerCase().includes(query) ||
+          item.categoryFullPath.toLowerCase().includes(query)
+      )
+      .slice(0, 6)
+  }, [catalogItems, searchQuery])
 
   const selectedSupplier = React.useMemo(
     () =>
-      INITIAL_SUPPLIERS.find((s) => s.id === supplierId) ??
-      INITIAL_SUPPLIERS[0],
-    [supplierId]
+      supplierOptions.find((s) => s.id === supplierId) ??
+      supplierOptions[0] ??
+      null,
+    [supplierId, supplierOptions]
   )
 
   const totalUnits = React.useMemo(
@@ -316,7 +381,7 @@ export function ReceivingView() {
     e.preventDefault()
     clearScanAutoSubmit()
 
-    const exactMatch = INITIAL_ITEMS.find(
+    const exactMatch = catalogItems.find(
       (item) =>
         item.upc.toLowerCase() === query.toLowerCase() ||
         item.name.toLowerCase() === query.toLowerCase()
@@ -364,8 +429,16 @@ export function ReceivingView() {
     setSuccessMessage(null)
   }
 
-  const handleCompleteReceiving = () => {
-    if (lines.length === 0) return
+  const handleCompleteReceiving = async () => {
+    if (lines.length === 0 || isSubmitting) return
+    if (!selectedSupplier) {
+      toast.add({
+        type: "error",
+        title: "Supplier required",
+        description: "Please create or select a supplier first.",
+      })
+      return
+    }
 
     const now = new Date()
     const poNumber =
@@ -374,31 +447,74 @@ export function ReceivingView() {
         Math.floor(1000 + Math.random() * 9000)
       )}`
 
-    const record: ReceivingRecord = {
-      id: `rec-${Date.now()}`,
-      poNumber,
-      date: now.toLocaleString("en-US", {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      }),
-      supplierName: selectedSupplier.companyName,
-      location,
-      totalUnits,
-      totalCost,
-      paymentType,
-      mode,
-    }
+    setIsSubmitting(true)
+    try {
+      const apiRecord = await receivingService.createReceiving({
+        mode,
+        supplierId: selectedSupplier.id,
+        poNumber,
+        location,
+        paymentType,
+        notes: notes.trim() || null,
+        lines: lines.map((line) =>
+          line.isNewItem
+            ? {
+              itemId: null,
+              sourceLineNo: line.sourceLineNo ?? null,
+              supplierSku: line.supplierSku ?? (line.upc || null),
+              supplierItemName: line.supplierItemName ?? line.name,
+              unitCost: line.unitCost,
+              quantity: line.quantity,
+              newItem: {
+                name: line.name,
+                upc: line.upc || null,
+                categoryFullPath: line.newItemCategory || "General",
+                baseUnit: line.unitName || "pcs",
+                sellingPrice: line.newItemSellingPrice ?? 0,
+                needsReview: line.newItemNeedsReview ?? false,
+                notes: line.newItemNotes ?? null,
+                autoGenerateUpc: !line.upc,
+              },
+            }
+            : {
+              itemId: line.itemId,
+              sourceLineNo: line.sourceLineNo ?? null,
+              supplierSku: line.supplierSku ?? null,
+              supplierItemName: line.supplierItemName ?? null,
+              unitCost: line.unitCost,
+              quantity: line.quantity,
+            }
+        ),
+      })
 
-    setHistory((prev) => [record, ...prev])
-    setLines([])
-    setNotes("")
-    setReferenceNo(
-      `PO-${now.getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`
-    )
-    setSuccessMessage(t.receiving.completedBanner)
+      setHistory((prev) => [mapApiReceivingToRecord(apiRecord), ...prev])
+      setLines([])
+      setNotes("")
+      setReferenceNo("")
+      setSuccessMessage(t.receiving.completedBanner)
+      notifyStockAlertsUpdated()
+      toast.add({
+        type: "success",
+        title: t.receiving.completedBanner,
+        description: apiRecord.poNumber,
+      })
+
+      // Refresh catalog items in case new items were created inline
+      itemService
+        .listItems({ limit: 100 })
+        .then((res) => setCatalogItems(res.data.map(mapApiItemToPosItem)))
+        .catch(() => { })
+    } catch (error) {
+      console.error("Error recording receiving:", error)
+      toast.add({
+        type: "error",
+        title: "Failed to record receiving",
+        description:
+          error instanceof Error ? error.message : "Please check supplier and items.",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -422,11 +538,10 @@ export function ReceivingView() {
                 <button
                   type="button"
                   onClick={() => setMode("receive")}
-                  className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
-                    mode === "receive"
+                  className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${mode === "receive"
                       ? "bg-blue-600 text-white shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   <CloudDownload className="size-3.5" />
                   <span>{t.receiving.modeReceive}</span>
@@ -434,16 +549,26 @@ export function ReceivingView() {
                 <button
                   type="button"
                   onClick={() => setMode("return")}
-                  className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
-                    mode === "return"
+                  className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${mode === "return"
                       ? "bg-rose-600 text-white shadow-2xs"
                       : "text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   <RotateCcw className="size-3.5" />
                   <span>{t.receiving.modeReturn}</span>
                 </button>
               </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setImportDialogOpen(true)}
+                className="h-8 gap-1.5 text-xs"
+              >
+                <FileSpreadsheet className="size-3.5 text-blue-600" />
+                <span>{t.receiving.importCsvButton}</span>
+              </Button>
             </div>
 
             <div className="relative">
@@ -461,29 +586,31 @@ export function ReceivingView() {
             </div>
 
             {/* Quick Add Chips */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {t.receiving.quickAddLabel}:
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {matchingItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleAddItem(item)}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-blue-500/40 hover:bg-blue-500/5 hover:text-blue-600"
-                  >
-                    <Plus className="size-3 text-blue-600" />
-                    <span>{item.name}</span>
-                    {item.costPrice > 0 && (
-                      <span className="text-[11px] text-muted-foreground tabular-nums">
-                        {formatUsd(item.costPrice)}
-                      </span>
-                    )}
-                  </button>
-                ))}
+            {matchingItems.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {t.receiving.quickAddLabel}:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {matchingItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleAddItem(item)}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:border-blue-500/40 hover:bg-blue-500/5 hover:text-blue-600"
+                    >
+                      <Plus className="size-3 text-blue-600" />
+                      <span>{item.name}</span>
+                      {item.costPrice > 0 && (
+                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                          {formatUsd(item.costPrice)}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </Card>
 
           {/* Active Receiving Items Table */}
@@ -535,9 +662,26 @@ export function ReceivingView() {
                     {lines.map((line) => (
                       <TableRow key={line.itemId} className="h-14">
                         <TableCell className="pl-5">
-                          <p className="font-medium text-foreground">
-                            {line.name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {line.sourceLineNo && (
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                #{line.sourceLineNo}
+                              </span>
+                            )}
+                            <p className="font-medium text-foreground">
+                              {line.name}
+                            </p>
+                            {line.isNewItem && (
+                              <Badge className="rounded-full bg-blue-600/15 px-2 py-0 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                                {t.receiving.importNewItemBadge}
+                              </Badge>
+                            )}
+                            {line.unitName && (
+                              <Badge variant="secondary" className="rounded-full px-1.5 py-0 text-[10px]">
+                                {line.unitName}
+                              </Badge>
+                            )}
+                          </div>
                           {line.upc && (
                             <p className="font-mono text-[11px] text-muted-foreground">
                               {line.upc}
@@ -632,39 +776,50 @@ export function ReceivingView() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {history.map((rec) => (
-                    <TableRow key={rec.id} className="h-13">
-                      <TableCell className="pl-5 font-mono text-xs font-medium text-blue-600">
-                        {rec.poNumber}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground tabular-nums">
-                        {rec.date}
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground">
-                        {rec.supplierName}
-                      </TableCell>
-                      <TableCell className="tabular-nums">
-                        {rec.totalUnits}
-                      </TableCell>
-                      <TableCell className="font-semibold tabular-nums">
-                        {formatUsd(rec.totalCost)}
-                      </TableCell>
-                      <TableCell className="pr-5 text-right">
-                        <Badge
-                          variant="secondary"
-                          className={
-                            rec.mode === "receive"
-                              ? "rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                              : "rounded-full bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                          }
-                        >
-                          {rec.mode === "receive"
-                            ? t.receiving.statusReceived
-                            : t.receiving.statusReturned}
-                        </Badge>
+                  {history.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={6}
+                        className="py-8 text-center text-xs text-muted-foreground"
+                      >
+                        No recent receivings yet.
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    history.map((rec) => (
+                      <TableRow key={rec.id} className="h-13">
+                        <TableCell className="pl-5 font-mono text-xs font-medium text-blue-600">
+                          {rec.poNumber}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground tabular-nums">
+                          {rec.date}
+                        </TableCell>
+                        <TableCell className="font-medium text-foreground">
+                          {rec.supplierName}
+                        </TableCell>
+                        <TableCell className="tabular-nums">
+                          {rec.totalUnits}
+                        </TableCell>
+                        <TableCell className="font-semibold tabular-nums">
+                          {formatUsd(rec.totalCost)}
+                        </TableCell>
+                        <TableCell className="pr-5 text-right">
+                          <Badge
+                            variant="secondary"
+                            className={
+                              rec.mode === "receive"
+                                ? "rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                : "rounded-full bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                            }
+                          >
+                            {rec.mode === "receive"
+                              ? t.receiving.statusReceived
+                              : t.receiving.statusReturned}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </CardContent>
@@ -691,15 +846,18 @@ export function ReceivingView() {
               </Label>
               <Select
                 value={supplierId}
+                disabled={supplierOptions.length === 0}
                 onValueChange={(value) => {
                   if (value) setSupplierId(value)
                 }}
               >
                 <SelectTrigger className="w-full bg-background text-xs">
-                  <SelectValue>{selectedSupplier.companyName}</SelectValue>
+                  <SelectValue placeholder="No suppliers available">
+                    {selectedSupplier?.companyName}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {INITIAL_SUPPLIERS.map((supplier) => (
+                  {supplierOptions.map((supplier) => (
                     <SelectItem key={supplier.id} value={supplier.id}>
                       {supplier.companyName}
                     </SelectItem>
@@ -720,6 +878,7 @@ export function ReceivingView() {
                   id="receiving-po"
                   value={referenceNo}
                   onChange={(e) => setReferenceNo(e.target.value)}
+                  placeholder="Auto-generated"
                   className="h-8 font-mono text-xs"
                 />
               </div>
@@ -767,11 +926,10 @@ export function ReceivingView() {
                       key={method.id}
                       type="button"
                       onClick={() => setPaymentType(method.id)}
-                      className={`flex h-9 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 text-[11px] font-medium transition-all ${
-                        active
+                      className={`flex h-9 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 text-[11px] font-medium transition-all ${active
                           ? "border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-600/20 dark:text-blue-300"
                           : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                      }`}
+                        }`}
                     >
                       <Icon className="size-3.5" />
                       <span className="truncate">{method.label}</span>
@@ -834,21 +992,56 @@ export function ReceivingView() {
               </Button>
               <Button
                 type="button"
-                onClick={handleCompleteReceiving}
-                disabled={lines.length === 0}
-                className={`h-10 gap-1.5 text-white shadow-xs ${
-                  mode === "receive"
+                onClick={() => void handleCompleteReceiving()}
+                disabled={lines.length === 0 || !selectedSupplier || isSubmitting}
+                className={`h-10 gap-1.5 text-white shadow-xs ${mode === "receive"
                     ? "bg-blue-600 hover:bg-blue-700"
                     : "bg-rose-600 hover:bg-rose-700"
-                }`}
+                  }`}
               >
-                <CloudDownload className="size-4" />
+                {isSubmitting ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CloudDownload className="size-4" />
+                )}
                 <span>{t.receiving.completeReceiving}</span>
               </Button>
             </div>
           </CardContent>
         </Card>
       </div>
+
+      <ReceivingImportDialog
+        key={importDialogOpen ? "rec-import-open" : "rec-import-closed"}
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+        supplierId={selectedSupplier?.id ?? null}
+        catalogItems={catalogItems}
+        onLoadLines={(importedLines) => {
+          setSuccessMessage(null)
+          setLines((prev) => {
+            const next = [...prev]
+            for (const incoming of importedLines) {
+              const existingIdx = next.findIndex(
+                (line) => line.itemId === incoming.itemId,
+              )
+              if (existingIdx >= 0) {
+                const current = next[existingIdx]!
+                next[existingIdx] = {
+                  ...current,
+                  quantity: current.quantity + incoming.quantity,
+                  unitCost:
+                    incoming.unitCost > 0 ? incoming.unitCost : current.unitCost,
+                  unitName: incoming.unitName || current.unitName,
+                }
+              } else {
+                next.push(incoming)
+              }
+            }
+            return next
+          })
+        }}
+      />
     </div>
   )
 }
