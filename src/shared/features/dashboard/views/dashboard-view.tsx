@@ -8,7 +8,6 @@ import type {
   SalesChartSeriesData,
 } from "@/src/shared/apis/services/dashboard.service"
 import { KpiCards } from "@/src/shared/features/dashboard/components/kpi-cards"
-import { QuickActions } from "@/src/shared/features/dashboard/components/quick-actions"
 import { SalesChartCard } from "@/src/shared/features/dashboard/components/sales-chart-card"
 
 export function DashboardView() {
@@ -77,7 +76,6 @@ export function DashboardView() {
   return (
     <>
       <KpiCards kpiCards={dashboardKPISummaryCards} />
-      <QuickActions />
       <SalesChartCard
         seriesData={currentSalesChartData}
         period={period}

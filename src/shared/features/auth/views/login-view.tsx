@@ -18,6 +18,12 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { authService } from "@/src/shared/apis/services/auth.service"
+import { roleService } from "@/src/shared/apis/services/role.service"
+import {
+  getSellerDefaultHref,
+  SELLER_MENU_STORAGE_KEY,
+} from "@/src/shared/features/roles/views/seller-menu-config-view"
+import tokenStorage, { isAdminToken } from "@/src/shared/utils/token"
 
 function getErrorMessage(error: unknown): string {
   if (typeof error === "object" && error !== null) {
@@ -53,12 +59,36 @@ export function LoginView() {
       const redirectParam = new URLSearchParams(window.location.search).get(
         "redirect",
       )
-      const target =
+      let target =
         redirectParam &&
         redirectParam.startsWith("/") &&
         !redirectParam.startsWith("//")
           ? redirectParam
           : "/dashboard"
+
+      if (!redirectParam) {
+        const token = await tokenStorage.getAccessToken()
+        if (token && !isAdminToken(token)) {
+          try {
+            const sellerMenu = await roleService.getSellerMenu()
+            try {
+              window.localStorage.setItem(
+                SELLER_MENU_STORAGE_KEY,
+                JSON.stringify(sellerMenu.items),
+              )
+            } catch {
+              // Ignore storage quota errors
+            }
+            target = getSellerDefaultHref(
+              sellerMenu.items,
+              sellerMenu.defaultItemId,
+            )
+          } catch {
+            // Fall back to /dashboard if seller menu cannot be loaded
+          }
+        }
+      }
+
       router.replace(target)
       router.refresh()
     } catch (err) {

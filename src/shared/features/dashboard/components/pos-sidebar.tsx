@@ -10,7 +10,9 @@ import {
   type ModuleCrudPermissions,
   type PermissionModule,
   roleService,
+  type SellerMenuItemConfig,
 } from "@/src/shared/apis/services/role.service"
+import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import {
   Sidebar,
   SidebarContent,
@@ -26,68 +28,200 @@ import {
   SidebarSeparator,
 } from "@/components/ui/sidebar"
 import { NAV_ITEMS } from "@/src/shared/features/dashboard/data/dashboard-data"
+import {
+  getSellerDefaultHref,
+  SELLER_MENU_STORAGE_KEY,
+  SELLER_MENU_UPDATED_EVENT,
+} from "@/src/shared/features/roles/views/seller-menu-config-view"
+import { PROFILE_UPDATED_EVENT } from "@/src/shared/features/profile/views/profile-view"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 import tokenStorage, { isAdminToken } from "@/src/shared/utils/token"
+
+const SIDEBAR_BRAND_STORAGE_KEY = "ekran_pos_sidebar_brand_v1"
+
+interface SidebarBrandState {
+  brandName: string | null
+  brandSubtitle: string | null
+  brandLogoUrl: string | null
+}
 
 export function PosSidebar() {
   const pathname = usePathname()
   const router = useRouter()
   const { t, showSidebarFlower, sidebarFlowerOpacity } = useAppSettings()
   const [canViewAdmin, setCanViewAdmin] = React.useState(false)
+  const [brand, setBrand] = React.useState<SidebarBrandState>(() => {
+    if (typeof window === "undefined") {
+      return { brandName: null, brandSubtitle: null, brandLogoUrl: null }
+    }
+    try {
+      const raw = window.localStorage.getItem(SIDEBAR_BRAND_STORAGE_KEY)
+      if (!raw) {
+        return { brandName: null, brandSubtitle: null, brandLogoUrl: null }
+      }
+      const parsed = JSON.parse(raw) as Partial<SidebarBrandState>
+      return {
+        brandName: parsed.brandName ?? null,
+        brandSubtitle: parsed.brandSubtitle ?? null,
+        brandLogoUrl: parsed.brandLogoUrl ?? null,
+      }
+    } catch {
+      return { brandName: null, brandSubtitle: null, brandLogoUrl: null }
+    }
+  })
   const [rolePermissions, setRolePermissions] = React.useState<Record<
     PermissionModule,
     ModuleCrudPermissions
   > | null>(null)
+  const [sellerMenu, setSellerMenu] = React.useState<
+    SellerMenuItemConfig[] | null
+  >(() => {
+    if (typeof window === "undefined") return null
+    try {
+      const raw = window.localStorage.getItem(SELLER_MENU_STORAGE_KEY)
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as SellerMenuItemConfig[]
+      return Array.isArray(parsed) ? parsed : null
+    } catch {
+      return null
+    }
+  })
 
   React.useEffect(() => {
     let active = true
-    tokenStorage.getAccessToken().then((token) => {
-      if (!active) {
-        return
-      }
-      const admin = isAdminToken(token)
-      setCanViewAdmin(admin)
+    const syncAccess = () => {
+      tokenStorage.getAccessToken().then((token) => {
+        if (!active) {
+          return
+        }
+        const admin = isAdminToken(token)
+        setCanViewAdmin(admin)
 
-      if (token) {
-        roleService
-          .getMyPermissions()
-          .then((res) => {
-            if (active) {
-              setCanViewAdmin(res.isSystemAdmin)
-              setRolePermissions(res.permissions)
-            }
-          })
-          .catch(() => {
-            // Fall back to token-based visibility if API is unreachable
-          })
-      }
-    })
+        if (token) {
+          roleService
+            .getMyPermissions()
+            .then((res) => {
+              if (active) {
+                setCanViewAdmin(res.isSystemAdmin)
+                setRolePermissions(res.permissions)
+              }
+            })
+            .catch(() => {
+              // Fall back to token-based visibility if API is unreachable
+            })
+
+          roleService
+            .getSellerMenu()
+            .then((res) => {
+              if (active && Array.isArray(res.items)) {
+                setSellerMenu(res.items)
+                try {
+                  window.localStorage.setItem(
+                    SELLER_MENU_STORAGE_KEY,
+                    JSON.stringify(res.items),
+                  )
+                } catch {
+                  // Ignore storage quota errors
+                }
+              }
+            })
+            .catch(() => {
+              // Keep cached seller menu if API is unreachable
+            })
+
+          authService
+            .getMe()
+            .then((me) => {
+              if (!active) return
+              const nextBrand: SidebarBrandState = {
+                brandName: me.brandName ?? null,
+                brandSubtitle: me.brandSubtitle ?? null,
+                brandLogoUrl: me.brandLogoUrl ?? null,
+              }
+              setBrand(nextBrand)
+              try {
+                window.localStorage.setItem(
+                  SIDEBAR_BRAND_STORAGE_KEY,
+                  JSON.stringify(nextBrand),
+                )
+              } catch {
+                // Ignore storage quota errors
+              }
+            })
+            .catch(() => {
+              // Keep cached brand if API is unreachable
+            })
+        }
+      })
+    }
+
+    syncAccess()
+    window.addEventListener(SELLER_MENU_UPDATED_EVENT, syncAccess)
+    window.addEventListener(PROFILE_UPDATED_EVENT, syncAccess)
     return () => {
       active = false
+      window.removeEventListener(SELLER_MENU_UPDATED_EVENT, syncAccess)
+      window.removeEventListener(PROFILE_UPDATED_EVENT, syncAccess)
     }
   }, [pathname])
 
-  const visibleNavItems = React.useMemo(
-    () =>
-      NAV_ITEMS.filter((item) => {
-        if (canViewAdmin) {
-          return true
-        }
-        if (item.adminOnly && item.permissionModule !== "audit_logs") {
+  const visibleNavItems = React.useMemo(() => {
+    if (canViewAdmin) {
+      return NAV_ITEMS
+    }
+
+    // If Developer has configured Seller menu assignment & order, apply it
+    if (sellerMenu && sellerMenu.length > 0) {
+      const configById = new Map<string, SellerMenuItemConfig>(
+        sellerMenu.map((entry) => [entry.id, entry]),
+      )
+      const assigned = NAV_ITEMS.filter((item) => {
+        if (
+          item.id === "roles" ||
+          item.id === "menuConfig" ||
+          item.id === "backup"
+        ) {
           return false
         }
-        if (rolePermissions && item.permissionModule) {
-          return Boolean(rolePermissions[item.permissionModule]?.canView)
-        }
-        return !item.adminOnly
-      }),
-    [canViewAdmin, rolePermissions],
+        const entry = configById.get(item.id)
+        return entry ? entry.visible : false
+      })
+      return assigned.sort((a, b) => {
+        const orderA = configById.get(a.id)?.order ?? Number.MAX_SAFE_INTEGER
+        const orderB = configById.get(b.id)?.order ?? Number.MAX_SAFE_INTEGER
+        return orderA - orderB
+      })
+    }
+
+    return NAV_ITEMS.filter((item) => {
+      if (item.adminOnly && item.permissionModule !== "audit_logs") {
+        return false
+      }
+      if (rolePermissions && item.permissionModule) {
+        return Boolean(rolePermissions[item.permissionModule]?.canView)
+      }
+      return !item.adminOnly
+    })
+  }, [canViewAdmin, rolePermissions, sellerMenu])
+
+  const homeHref = React.useMemo(
+    () => (canViewAdmin ? "/dashboard" : getSellerDefaultHref(sellerMenu)),
+    [canViewAdmin, sellerMenu],
   )
 
   const handleLogout = async () => {
+    try {
+      window.localStorage.removeItem(SIDEBAR_BRAND_STORAGE_KEY)
+    } catch {
+      // Ignore storage errors
+    }
     await authService.logout()
     router.push("/login")
   }
+
+  const brandTitle = brand.brandName?.trim() || t.brand.title
+  const brandSubtitle = brand.brandSubtitle?.trim() || t.brand.subtitle
+  const brandLogoSrc = resolveImageUrl(brand.brandLogoUrl)
 
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/")
@@ -111,19 +245,28 @@ export function PosSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              render={<Link href="/dashboard" />}
+              render={<Link href={homeHref} />}
               className="hover:bg-transparent active:bg-transparent data-active:bg-transparent"
-              tooltip={t.brand.title}
+              tooltip={brandTitle}
             >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-white shadow-sm ring-1 ring-white/20">
-                <Store className="size-4" />
+              <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-sidebar-primary text-white shadow-sm ring-1 ring-white/20">
+                {brandLogoSrc ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={brandLogoSrc}
+                    alt={brandTitle}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <Store className="size-4" />
+                )}
               </div>
               <div className="grid flex-1 text-left leading-tight">
                 <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-                  {t.brand.title}
+                  {brandTitle}
                 </span>
                 <span className="truncate text-[11px] text-sidebar-foreground/60">
-                  {t.brand.subtitle}
+                  {brandSubtitle}
                 </span>
               </div>
             </SidebarMenuButton>

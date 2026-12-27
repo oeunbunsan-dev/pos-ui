@@ -23,6 +23,8 @@ export interface TranslationDictionary {
     sales: string
     employees: string
     roles: string
+    menuConfig: string
+    backup: string
     auditLogs: string
     settings: string
     logout: string
@@ -38,6 +40,8 @@ export interface TranslationDictionary {
     sales: string
     employees: string
     roles: string
+    menuConfig: string
+    backup: string
     auditLogs: string
   }
   header: {
@@ -471,6 +475,10 @@ export interface TranslationDictionary {
     changeDue: string
     clearCart: string
     completeSale: string
+    confirmSaleTitle: string
+    confirmSaleDesc: string
+    confirmSaleCancel: string
+    confirmSaleConfirm: string
     receiptTitle: string
     receiptSubtitle: string
     invoiceNo: string
@@ -675,9 +683,7 @@ export interface TranslationDictionary {
     roleLabel: string
     allRoles: string
     roleAdmin: string
-    roleManager: string
     roleCashier: string
-    roleInventory: string
     search: string
     newEmployee: string
     exportCsv: string
@@ -803,6 +809,70 @@ export interface TranslationDictionary {
     forbiddenDesc: string
     roleNames: Record<string, string>
     moduleNames: Record<string, string>
+  }
+  sellerMenuPage: {
+    title: string
+    breadcrumbParent: string
+    breadcrumbCurrent: string
+    subtitle: string
+    assignedCount: string
+    dragHint: string
+    visibleLabel: string
+    hiddenLabel: string
+    activeRouteLabel: string
+    setActiveRoute: string
+    previewActiveRoute: string
+    moveUp: string
+    moveDown: string
+    previewTitle: string
+    previewSubtitle: string
+    previewEmpty: string
+    resetButton: string
+    saveButton: string
+    savingButton: string
+    savedTitle: string
+    savedDesc: string
+    saveErrorTitle: string
+    loadErrorTitle: string
+  }
+  backupPage: {
+    title: string
+    breadcrumbParent: string
+    breadcrumbCurrent: string
+    subtitle: string
+    overviewTitle: string
+    overviewSubtitle: string
+    tablesLabel: string
+    recordsLabel: string
+    refreshButton: string
+    exportTitle: string
+    exportDesc: string
+    exportButton: string
+    exportingButton: string
+    exportSuccessTitle: string
+    exportSuccessDesc: string
+    exportErrorTitle: string
+    restoreTitle: string
+    restoreDesc: string
+    restoreWarning: string
+    selectFilePrompt: string
+    selectFileHint: string
+    selectedFileLabel: string
+    exportedAtLabel: string
+    exportedByLabel: string
+    restoreRecordsLabel: string
+    clearFileButton: string
+    restoreButton: string
+    restoringButton: string
+    confirmTitle: string
+    confirmDesc: string
+    confirmCancel: string
+    confirmAction: string
+    restoreSuccessTitle: string
+    restoreSuccessDesc: string
+    restoreErrorTitle: string
+    invalidFileError: string
+    loadErrorTitle: string
   }
   errorBoundary: {
     title: string

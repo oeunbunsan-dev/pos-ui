@@ -20,6 +20,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Store,
   User,
 } from "lucide-react"
 
@@ -66,6 +67,9 @@ interface ProfileFormState {
   phoneNumber: string
   location: string
   avatarUrl: string | null
+  brandName: string
+  brandSubtitle: string
+  brandLogoUrl: string | null
 }
 
 function toFormState(profile: AuthMeResponse): ProfileFormState {
@@ -76,6 +80,9 @@ function toFormState(profile: AuthMeResponse): ProfileFormState {
     phoneNumber: profile.phoneNumber ?? "",
     location: profile.location ?? "",
     avatarUrl: profile.avatarUrl ?? null,
+    brandName: profile.brandName ?? "",
+    brandSubtitle: profile.brandSubtitle ?? "",
+    brandLogoUrl: profile.brandLogoUrl ?? null,
   }
 }
 
@@ -91,6 +98,9 @@ export function ProfileView() {
     phoneNumber: "",
     location: "",
     avatarUrl: null,
+    brandName: "",
+    brandSubtitle: "",
+    brandLogoUrl: null,
   })
   const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState<string | null>(null)
@@ -132,12 +142,8 @@ export function ProfileView() {
     switch (profile.role) {
       case "admin":
         return t.employees.roleAdmin
-      case "manager":
-        return t.employees.roleManager
       case "cashier":
         return t.employees.roleCashier
-      case "inventory":
-        return t.employees.roleInventory
       default:
         return profile.role
     }
@@ -152,7 +158,10 @@ export function ProfileView() {
       form.email !== original.email ||
       form.phoneNumber !== original.phoneNumber ||
       form.location !== original.location ||
-      form.avatarUrl !== original.avatarUrl
+      form.avatarUrl !== original.avatarUrl ||
+      form.brandName !== original.brandName ||
+      form.brandSubtitle !== original.brandSubtitle ||
+      form.brandLogoUrl !== original.brandLogoUrl
     )
   }, [form, profile])
 
@@ -165,13 +174,16 @@ export function ProfileView() {
     setIsSaving(true)
 
     try {
-      const updated = await employeeService.updateEmployee(profile.id, {
+      const updated = await authService.updateMe({
         name: form.name.trim(),
         username: form.username.trim(),
         email: form.email.trim() || null,
         phoneNumber: form.phoneNumber.trim() || null,
         location: form.location.trim(),
         avatarUrl: form.avatarUrl,
+        brandName: form.brandName.trim() || null,
+        brandSubtitle: form.brandSubtitle.trim() || null,
+        brandLogoUrl: form.brandLogoUrl,
       })
 
       const nextProfile: AuthMeResponse = {
@@ -183,6 +195,18 @@ export function ProfileView() {
         location: updated.location ?? form.location.trim(),
         avatarUrl:
           updated.avatarUrl !== undefined ? updated.avatarUrl : form.avatarUrl,
+        brandName:
+          updated.brandName !== undefined
+            ? updated.brandName
+            : form.brandName.trim() || null,
+        brandSubtitle:
+          updated.brandSubtitle !== undefined
+            ? updated.brandSubtitle
+            : form.brandSubtitle.trim() || null,
+        brandLogoUrl:
+          updated.brandLogoUrl !== undefined
+            ? updated.brandLogoUrl
+            : form.brandLogoUrl,
       }
 
       setProfile(nextProfile)
@@ -556,6 +580,101 @@ export function ProfileView() {
                         }}
                         disabled={isSaving}
                         className="pl-9"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Custom Sidebar Store Branding (per-seller) */}
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600">
+                        <Store className="size-4" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">
+                          Store Branding (Sidebar)
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Customize your own logo, store name, and subtitle shown at the top-left of the sidebar
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Live Mini Sidebar Brand Preview */}
+                    <div className="flex items-center gap-2.5 rounded-lg border bg-[var(--sidebar)] px-3 py-2 text-[var(--sidebar-foreground)] shadow-xs">
+                      <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[var(--sidebar-primary)] text-white ring-1 ring-white/20">
+                        {resolveImageUrl(form.brandLogoUrl) ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={resolveImageUrl(form.brandLogoUrl)}
+                            alt={form.brandName || t.brand.title}
+                            className="size-full object-cover"
+                          />
+                        ) : (
+                          <Store className="size-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 leading-tight">
+                        <p className="max-w-[140px] truncate text-xs font-semibold">
+                          {form.brandName.trim() || t.brand.title}
+                        </p>
+                        <p className="max-w-[140px] truncate text-[10px] opacity-65">
+                          {form.brandSubtitle.trim() || t.brand.subtitle}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <ImageUploadField
+                    folder="profiles"
+                    label="Store Logo"
+                    value={form.brandLogoUrl}
+                    onChange={(nextUrl) => {
+                      setSaveSuccess(null)
+                      setForm((prev) => ({ ...prev, brandLogoUrl: nextUrl }))
+                    }}
+                    disabled={isSaving}
+                  />
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="profile-brand-name">Store Name</Label>
+                      <Input
+                        id="profile-brand-name"
+                        placeholder={t.brand.title}
+                        value={form.brandName}
+                        onChange={(e) => {
+                          setSaveSuccess(null)
+                          setForm((prev) => ({
+                            ...prev,
+                            brandName: e.target.value,
+                          }))
+                        }}
+                        disabled={isSaving}
+                        maxLength={150}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="profile-brand-subtitle">
+                        Store Subtitle
+                      </Label>
+                      <Input
+                        id="profile-brand-subtitle"
+                        placeholder={t.brand.subtitle}
+                        value={form.brandSubtitle}
+                        onChange={(e) => {
+                          setSaveSuccess(null)
+                          setForm((prev) => ({
+                            ...prev,
+                            brandSubtitle: e.target.value,
+                          }))
+                        }}
+                        disabled={isSaving}
+                        maxLength={150}
                       />
                     </div>
                   </div>

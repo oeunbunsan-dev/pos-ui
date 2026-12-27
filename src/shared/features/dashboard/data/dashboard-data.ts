@@ -3,9 +3,11 @@ import {
   BarChart3,
   Clock,
   CloudDownload,
+  DatabaseBackup,
   FolderKanban,
   Gauge,
   IdCard,
+  ListOrdered,
   Package,
   Ruler,
   ScrollText,
@@ -27,6 +29,8 @@ export type NavSectionId =
   | "sales"
   | "employees"
   | "roles"
+  | "menuConfig"
+  | "backup"
   | "auditLogs"
 
 export interface NavItem {
@@ -119,6 +123,24 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/roles",
     description: "Configure dynamic CRUD permissions for each user role",
     icon: ShieldCheck,
+    adminOnly: true,
+    permissionModule: "roles",
+  },
+  {
+    id: "menuConfig",
+    label: "Seller Menu",
+    href: "/menu-config",
+    description: "Assign and rearrange sidebar menu items for the Seller role",
+    icon: ListOrdered,
+    adminOnly: true,
+    permissionModule: "roles",
+  },
+  {
+    id: "backup",
+    label: "Backup & Restore",
+    href: "/backup",
+    description: "Export full JSON database backups and restore snapshots",
+    icon: DatabaseBackup,
     adminOnly: true,
     permissionModule: "roles",
   },

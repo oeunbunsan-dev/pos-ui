@@ -111,11 +111,7 @@ export function PosHeader() {
   const displayRole = currentUser
     ? currentUser.role === "admin"
       ? t.employees.roleAdmin
-      : currentUser.role === "manager"
-        ? t.employees.roleManager
-        : currentUser.role === "cashier"
-          ? t.employees.roleCashier
-          : t.employees.roleInventory
+      : t.employees.roleCashier
     : t.header.administrator
   const displayAvatarUrl = resolveImageUrl(currentUser?.avatarUrl)
 

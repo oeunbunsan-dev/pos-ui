@@ -2,17 +2,14 @@
 
 import * as React from "react"
 import {
-  Banknote,
   Barcode,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  CreditCard,
   Minus,
   Package,
   Plus,
-  QrCode,
   Receipt,
   Search,
   ShoppingCart,
@@ -23,6 +20,16 @@ import {
   X,
 } from "lucide-react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -35,7 +42,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Separator } from "@/components/ui/separator"
 import { toast } from "@/components/ui/toast"
 import {
   isLikelyBarcode,
@@ -64,7 +70,6 @@ import {
   type CartLine,
   type CompletedSale,
   type LineDiscountType,
-  type PaymentMethod,
   type SaleCatalogItem,
   type SaleCurrency,
   type SaleItemUnit,
@@ -89,10 +94,11 @@ const ACCENT_BOX: Record<SaleCatalogItem["accent"], string> = {
   violet: "bg-violet-500/10 text-violet-600 ring-1 ring-violet-500/20",
 }
 
-const DISCOUNT_PRESETS = [0, 5, 10, 15] as const
 const QUICK_CASH_AMOUNTS = [10, 20, 50, 100] as const
 const QUICK_CASH_AMOUNTS_KHR = [5000, 10000, 20000, 50000, 100000] as const
 const CATALOG_PAGE_SIZE = 12
+// Temporarily deactivate stock checks & UI on /sales; set to true to re-enable
+const SALES_STOCK_ENABLED = false
 
 type PageToken = number | "ellipsis-left" | "ellipsis-right"
 
@@ -328,18 +334,16 @@ export function SaleView() {
   const [inStockOnly, setInStockOnly] = React.useState(false)
   const [cart, setCart] = React.useState<CartLine[]>([])
   const [customerId, setCustomerId] = React.useState<string>("walk-in")
-  const [discountPercent, setDiscountPercent] = React.useState<number>(0)
   const [openDiscountLineKey, setOpenDiscountLineKey] = React.useState<
     string | null
   >(null)
-  const [paymentMethod, setPaymentMethod] =
-    React.useState<PaymentMethod>("cash")
   const [currency, setCurrency] = React.useState<SaleCurrency>("usd")
   const [amountReceivedUsd, setAmountReceivedUsd] = React.useState<string>("")
   const [amountReceivedKhr, setAmountReceivedKhr] = React.useState<string>("")
   const [completedSale, setCompletedSale] =
     React.useState<CompletedSale | null>(null)
   const [receiptOpen, setReceiptOpen] = React.useState(false)
+  const [confirmSaleOpen, setConfirmSaleOpen] = React.useState(false)
   const [createCustomerOpen, setCreateCustomerOpen] = React.useState(false)
   const [sellerName, setSellerName] = React.useState<string>("")
 
@@ -368,10 +372,10 @@ export function SaleView() {
   const rapidInputCountRef = React.useRef<number>(0)
 
   React.useEffect(() => {
-    if (!receiptOpen && !createCustomerOpen) {
+    if (!receiptOpen && !createCustomerOpen && !confirmSaleOpen) {
       searchInputRef.current?.focus({ preventScroll: true })
     }
-  }, [receiptOpen, createCustomerOpen])
+  }, [receiptOpen, createCustomerOpen, confirmSaleOpen])
 
   React.useEffect(() => {
     return () => {
@@ -382,7 +386,7 @@ export function SaleView() {
   }, [])
 
   React.useEffect(() => {
-    if (receiptOpen || createCustomerOpen) return
+    if (receiptOpen || createCustomerOpen || confirmSaleOpen) return
 
     const handlePointerUp = (event: PointerEvent) => {
       const target = event.target
@@ -412,7 +416,7 @@ export function SaleView() {
     return () => {
       document.removeEventListener("pointerup", handlePointerUp)
     }
-  }, [receiptOpen, createCustomerOpen])
+  }, [receiptOpen, createCustomerOpen, confirmSaleOpen])
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -457,7 +461,7 @@ export function SaleView() {
         const response = await itemService.listItems({
           search: debouncedSearch.trim() || undefined,
           category: selectedCategory === "all" ? undefined : selectedCategory,
-          stockStatus: inStockOnly ? "in_stock" : undefined,
+          stockStatus: SALES_STOCK_ENABLED && inStockOnly ? "in_stock" : undefined,
           page: currentPage,
           limit: CATALOG_PAGE_SIZE,
         })
@@ -590,15 +594,6 @@ export function SaleView() {
     [cart]
   )
 
-  const totalItemDiscountAmount = React.useMemo(
-    () =>
-      cart.reduce(
-        (sum, line) => sum + computeCartLinePricing(line).discountAmount,
-        0
-      ),
-    [cart]
-  )
-
   const isRegisteredCustomer = customerId !== "walk-in"
   const selectedCustomer = React.useMemo(() => {
     if (customerId === "walk-in") {
@@ -619,8 +614,7 @@ export function SaleView() {
   }, [customerId, customers, t.sales.walkInCustomer])
 
   const isKhr = currency === "khr"
-  const discountAmount = (subtotal * discountPercent) / 100
-  const grandTotal = Math.max(0, subtotal - discountAmount)
+  const grandTotal = Math.max(0, subtotal)
   const oldDebt = isRegisteredCustomer ? selectedCustomer.debtBalance : 0
   const totalWithDebt = grandTotal + oldDebt
 
@@ -707,8 +701,9 @@ export function SaleView() {
     ? changeDueKhr / khrRate
     : Math.max(0, Number((effectivePaid - totalWithDebt).toFixed(2)))
 
-  const canCheckout =
-    cart.length > 0 &&
+  const canCheckout = cart.length > 0
+  const canConfirmSale =
+    canCheckout &&
     (isRegisteredCustomer ||
       !hasCustomPaid ||
       (isExactKhrOnly
@@ -726,7 +721,7 @@ export function SaleView() {
       explicitUnit?: SaleItemUnit | null,
       addQty = 1
     ) => {
-      if (item.stock === 0) return
+      if (SALES_STOCK_ENABLED && item.stock === 0) return
       const safeAddQty = Math.max(1, Math.floor(addQty))
       const chosenUnit = explicitUnit ?? getDefaultSaleUnit(item)
       const unitId = chosenUnit?.id ?? null
@@ -737,19 +732,18 @@ export function SaleView() {
 
       setCheckoutError("")
       setCart((prev) => {
-        const currentBaseQty = prev
-          .filter((l) => l.item.id === item.id)
-          .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
-        if (
-          item.stock !== null &&
-          currentBaseQty + conversionFactor * safeAddQty > item.stock
-        ) {
-          toast.add({
-            type: "warning",
-            title: t.sales.barcodeOutOfStock,
-            description: `${item.name} (${unitName})`,
-          })
-          return prev
+        if (SALES_STOCK_ENABLED && item.stock !== null) {
+          const currentBaseQty = prev
+            .filter((l) => l.item.id === item.id)
+            .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
+          if (currentBaseQty + conversionFactor * safeAddQty > item.stock) {
+            toast.add({
+              type: "warning",
+              title: t.sales.barcodeOutOfStock,
+              description: `${item.name} (${unitName})`,
+            })
+            return prev
+          }
         }
 
         const existing = prev.find((line) => line.lineKey === lineKey)
@@ -804,9 +798,10 @@ export function SaleView() {
         const currentBaseQty = cartBaseQtyMap.get(scannedItem.id) ?? 0
 
         if (
-          scannedItem.stock === 0 ||
-          (scannedItem.stock !== null &&
-            currentBaseQty + neededBase > scannedItem.stock)
+          SALES_STOCK_ENABLED &&
+          (scannedItem.stock === 0 ||
+            (scannedItem.stock !== null &&
+              currentBaseQty + neededBase > scannedItem.stock))
         ) {
           toast.add({
             type: "warning",
@@ -849,7 +844,7 @@ export function SaleView() {
     (code) => {
       void handleBarcodeScan(code)
     },
-    { enabled: !receiptOpen }
+    { enabled: !receiptOpen && !confirmSaleOpen }
   )
 
   const clearScanAutoSubmit = React.useCallback(() => {
@@ -956,9 +951,10 @@ export function SaleView() {
       const neededBase = (matchedCatalogUnit?.conversionFactor ?? 1) * multiplier
       const currentBaseQty = cartBaseQtyMap.get(matchedCatalogItem.id) ?? 0
       if (
-        matchedCatalogItem.stock === 0 ||
-        (matchedCatalogItem.stock !== null &&
-          currentBaseQty + neededBase > matchedCatalogItem.stock)
+        SALES_STOCK_ENABLED &&
+        (matchedCatalogItem.stock === 0 ||
+          (matchedCatalogItem.stock !== null &&
+            currentBaseQty + neededBase > matchedCatalogItem.stock))
       ) {
         toast.add({
           type: "warning",
@@ -999,7 +995,7 @@ export function SaleView() {
     setCart((prev) =>
       prev.map((line) => {
         if (line.lineKey !== lineKey) return line
-        if (line.item.stock !== null) {
+        if (SALES_STOCK_ENABLED && line.item.stock !== null) {
           const otherBaseQty = prev
             .filter((l) => l.item.id === line.item.id && l.lineKey !== lineKey)
             .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
@@ -1079,7 +1075,7 @@ export function SaleView() {
         .map((line) => {
           if (line.lineKey !== lineKey) return line
           const nextQty = line.quantity + delta
-          if (delta > 0 && line.item.stock !== null) {
+          if (SALES_STOCK_ENABLED && delta > 0 && line.item.stock !== null) {
             const otherBaseQty = prev
               .filter((l) => l.item.id === line.item.id && l.lineKey !== lineKey)
               .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
@@ -1110,7 +1106,7 @@ export function SaleView() {
       if (nextLineKey === lineKey) return prev
 
       // Validate total base stock after switching unit
-      if (target.item.stock !== null) {
+      if (SALES_STOCK_ENABLED && target.item.stock !== null) {
         const otherBaseQty = prev
           .filter((l) => l.item.id === target.item.id && l.lineKey !== lineKey)
           .reduce((sum, l) => sum + l.quantity * l.conversionFactor, 0)
@@ -1189,7 +1185,6 @@ export function SaleView() {
 
   const handleClearCart = () => {
     setCart([])
-    setDiscountPercent(0)
     setOpenDiscountLineKey(null)
     setAmountReceivedUsd("")
     setAmountReceivedKhr("")
@@ -1198,7 +1193,7 @@ export function SaleView() {
   }
 
   const handleCompleteSale = async () => {
-    if (!canCheckout || isSubmitting) return
+    if (!canConfirmSale || isSubmitting) return
 
     const paidAmount = hasCustomPaid ? effectivePaid : grandTotal
 
@@ -1208,8 +1203,8 @@ export function SaleView() {
     try {
       const response = await saleService.createSale({
         customerId: customerId === "walk-in" ? null : customerId,
-        paymentMethod,
-        discountPercent,
+        paymentMethod: "cash",
+        discountPercent: 0,
         paid: paidAmount,
         lines: cart.map((line) => {
           const discType = line.discountType ?? "percent"
@@ -1233,12 +1228,16 @@ export function SaleView() {
         sellerName || undefined,
       )
       setCompletedSale(receipt)
+      setConfirmSaleOpen(false)
+      setAmountReceivedUsd("")
+      setAmountReceivedKhr("")
       setReceiptOpen(true)
       setRefreshKey((prev) => prev + 1)
     } catch (error) {
       devLog.error("Error completing sale:", error)
       const message = formatApiError(error, t.sales.checkoutError)
       setCheckoutError(message)
+      setConfirmSaleOpen(false)
       toast.add({
         type: "error",
         title: t.sales.checkoutError,
@@ -1319,20 +1318,22 @@ export function SaleView() {
               </button>
             ))}
 
-            <button
-              type="button"
-              onClick={() => {
-                setInStockOnly((prev) => !prev)
-                setCurrentPage(1)
-              }}
-              aria-pressed={inStockOnly}
-              className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${inStockOnly
-                ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-            >
-              {t.sales.inStockOnly}
-            </button>
+            {SALES_STOCK_ENABLED && (
+              <button
+                type="button"
+                onClick={() => {
+                  setInStockOnly((prev) => !prev)
+                  setCurrentPage(1)
+                }}
+                aria-pressed={inStockOnly}
+                className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${inStockOnly
+                  ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+              >
+                {t.sales.inStockOnly}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1361,7 +1362,7 @@ export function SaleView() {
             {filteredProducts.map((item) => {
               const inCartQty = cartQtyMap.get(item.id) ?? 0
               const inCartBaseQty = cartBaseQtyMap.get(item.id) ?? 0
-              const isOutOfStock = item.stock === 0
+              const isOutOfStock = SALES_STOCK_ENABLED && item.stock === 0
               const sortedUnits =
                 item.units && item.units.length > 1
                   ? [...item.units].sort(
@@ -1451,7 +1452,7 @@ export function SaleView() {
                         </p>
                       </div>
 
-                      {isOutOfStock ? (
+                      {SALES_STOCK_ENABLED && (isOutOfStock ? (
                         <Badge
                           variant="secondary"
                           className="h-5 rounded-full bg-rose-500/10 px-1.5 text-[10px] text-rose-700 dark:text-rose-300"
@@ -1501,7 +1502,7 @@ export function SaleView() {
                             </span>
                           )
                         })()
-                      ) : null}
+                      ) : null)}
                     </div>
 
                     {sortedUnits.length > 1 && !isOutOfStock && (
@@ -1513,6 +1514,7 @@ export function SaleView() {
                           const unitKey = makeLineKey(item.id, unit.id)
                           const unitInCart = cartLineQtyMap.get(unitKey) ?? 0
                           const canAffordStock =
+                            !SALES_STOCK_ENABLED ||
                             item.stock === null ||
                             inCartBaseQty + unit.conversionFactor <= item.stock
                           return (
@@ -2170,57 +2172,8 @@ export function SaleView() {
           )}
         </ScrollArea>
 
-        {/* Summary & Payment */}
+        {/* Summary */}
         <div className="space-y-3.5 border-t bg-muted/20 p-4">
-          {/* Discount Presets */}
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              {t.sales.discount}
-            </span>
-            <div className="flex items-center gap-1">
-              {DISCOUNT_PRESETS.map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => setDiscountPercent(pct)}
-                  className={`h-6 rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${discountPercent === pct
-                    ? "bg-blue-600 text-white"
-                    : "border bg-background text-muted-foreground hover:bg-muted"
-                    }`}
-                >
-                  {pct}%
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5 text-xs">
-            {totalItemDiscountAmount > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span>{t.sales.itemDiscounts}</span>
-                <span className="tabular-nums">
-                  -{formatPrice(totalItemDiscountAmount)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between text-muted-foreground">
-              <span>{t.sales.subtotal}</span>
-              <span className="tabular-nums">{formatPrice(subtotal)}</span>
-            </div>
-            {discountAmount > 0 && (
-              <div className="flex justify-between text-emerald-600">
-                <span>
-                  {t.sales.discount} ({discountPercent}%)
-                </span>
-                <span className="tabular-nums">
-                  -{formatPrice(discountAmount)}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <Separator />
-
           <div className="flex items-baseline justify-between">
             <span className="text-sm font-semibold text-foreground">
               {t.sales.total}
@@ -2256,42 +2209,93 @@ export function SaleView() {
             </div>
           )}
 
-          {/* Payment Method */}
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              {t.sales.paymentMethod}
-            </span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: "cash", label: t.sales.cash, icon: Banknote },
-                  { id: "khqr", label: t.sales.khqr, icon: QrCode },
-                  { id: "card", label: t.sales.card, icon: CreditCard },
-                ] as const
-              ).map((method) => {
-                const Icon = method.icon
-                const active = paymentMethod === method.id
-                return (
-                  <button
-                    key={method.id}
-                    type="button"
-                    onClick={() => setPaymentMethod(method.id)}
-                    className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-all ${active
-                      ? "border-blue-600 bg-blue-600/10 text-blue-700 ring-1 ring-blue-600/20 dark:text-blue-300"
-                      : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                      }`}
-                  >
-                    <Icon className="size-3.5" />
-                    <span>{method.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          {checkoutError && (
+            <p role="alert" className="text-xs text-destructive">
+              {checkoutError}
+            </p>
+          )}
 
-          {/* Amount Paid / Repayment (supports USD, KHR, or split USD + KHR) */}
-          {(paymentMethod === "cash" || isRegisteredCustomer) && (
-            <div className="space-y-2 rounded-lg border bg-background p-2.5">
+          {/* Action Buttons */}
+          <div className="grid grid-cols-[auto_1fr] gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClearCart}
+              disabled={cart.length === 0 || isSubmitting}
+              className="h-10 px-3"
+            >
+              {t.sales.clearCart}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setAmountReceivedUsd("")
+                setAmountReceivedKhr("")
+                setConfirmSaleOpen(true)
+              }}
+              disabled={!canCheckout || isSubmitting}
+              className="h-10 gap-1.5 bg-blue-600 text-white shadow-xs hover:bg-blue-700"
+            >
+              <Receipt className="size-4" />
+              <span>{t.sales.completeSale}</span>
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <AlertDialog
+        open={confirmSaleOpen}
+        onOpenChange={(nextOpen) => {
+          if (!isSubmitting) setConfirmSaleOpen(nextOpen)
+        }}
+      >
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t.sales.confirmSaleTitle}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t.sales.confirmSaleDesc}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-3">
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  {t.sales.customerLabel}
+                </span>
+                <span className="font-medium text-foreground">
+                  {selectedCustomer.name}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  {t.sales.cartTitle}
+                </span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {totalItemsCount} {t.sales.itemsCount}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2 border-t pt-2">
+                <span className="text-sm font-semibold text-foreground">
+                  {t.sales.total}
+                </span>
+                <div className="text-right tabular-nums">
+                  <p className="text-base font-bold text-blue-600">
+                    {isKhr
+                      ? formatKhrAmount(grandTotalKhr)
+                      : formatUsd(grandTotal)}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {isKhr
+                      ? formatUsd(grandTotal)
+                      : formatKhrAmount(grandTotalKhr)}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Cash Received from Customer */}
+            <div className="space-y-2 rounded-lg border bg-background p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   {isRegisteredCustomer
@@ -2321,13 +2325,14 @@ export function SaleView() {
                     type="number"
                     step="0.01"
                     min="0"
+                    autoFocus={!isKhr}
                     placeholder={
                       !isKhr && !hasKhrInput ? grandTotal.toFixed(2) : "0.00"
                     }
                     value={amountReceivedUsd}
                     onChange={(e) => setAmountReceivedUsd(e.target.value)}
                     aria-label={`${t.sales.amountReceived} (USD)`}
-                    className="h-8 pr-2 pl-6 text-right text-xs font-semibold tabular-nums"
+                    className="h-9 pr-2.5 pl-6 text-right text-sm font-semibold tabular-nums"
                   />
                 </div>
                 <div className="relative">
@@ -2338,13 +2343,14 @@ export function SaleView() {
                     type="number"
                     step="100"
                     min="0"
+                    autoFocus={isKhr}
                     placeholder={
                       isKhr && !hasUsdInput ? String(grandTotalKhr) : "0"
                     }
                     value={amountReceivedKhr}
                     onChange={(e) => setAmountReceivedKhr(e.target.value)}
                     aria-label={`${t.sales.amountReceived} (KHR)`}
-                    className="h-8 pr-2 pl-6 text-right text-xs font-semibold tabular-nums"
+                    className="h-9 pr-2.5 pl-6 text-right text-sm font-semibold tabular-nums"
                   />
                 </div>
               </div>
@@ -2394,9 +2400,8 @@ export function SaleView() {
                     Pay All ({formatPrice(totalWithDebt)})
                   </button>
                 )}
-                {paymentMethod === "cash" &&
-                  (isKhr
-                    ? QUICK_CASH_AMOUNTS_KHR.map((amt) => (
+                {(isKhr
+                  ? QUICK_CASH_AMOUNTS_KHR.map((amt) => (
                       <button
                         key={amt}
                         type="button"
@@ -2406,7 +2411,7 @@ export function SaleView() {
                         {amt.toLocaleString()} ៛
                       </button>
                     ))
-                    : QUICK_CASH_AMOUNTS.map((amt) => (
+                  : QUICK_CASH_AMOUNTS.map((amt) => (
                       <button
                         key={amt}
                         type="button"
@@ -2498,37 +2503,22 @@ export function SaleView() {
                 </div>
               )}
             </div>
-          )}
-
-          {checkoutError && (
-            <p role="alert" className="text-xs text-destructive">
-              {checkoutError}
-            </p>
-          )}
-
-          {/* Action Buttons */}
-          <div className="grid grid-cols-[auto_1fr] gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleClearCart}
-              disabled={cart.length === 0 || isSubmitting}
-              className="h-10 px-3"
-            >
-              {t.sales.clearCart}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void handleCompleteSale()}
-              disabled={!canCheckout || isSubmitting}
-              className="h-10 gap-1.5 bg-blue-600 text-white shadow-xs hover:bg-blue-700"
-            >
-              <Receipt className="size-4" />
-              <span>{t.sales.completeSale}</span>
-            </Button>
           </div>
-        </div>
-      </Card>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isSubmitting}>
+              {t.sales.confirmSaleCancel}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={!canConfirmSale || isSubmitting}
+              onClick={() => void handleCompleteSale()}
+              className="bg-blue-600 text-white hover:bg-blue-700"
+            >
+              {t.sales.confirmSaleConfirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <SaleReceiptDialog
         sale={completedSale}

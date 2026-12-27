@@ -96,12 +96,8 @@ interface VisibleColumns {
 const ROLE_BADGE_STYLE: Record<EmployeeRole, string> = {
   admin:
     "bg-blue-500/10 text-blue-700 ring-1 ring-blue-500/20 dark:text-blue-300",
-  manager:
-    "bg-violet-500/10 text-violet-700 ring-1 ring-violet-500/20 dark:text-violet-300",
   cashier:
     "bg-emerald-500/10 text-emerald-700 ring-1 ring-emerald-500/20 dark:text-emerald-300",
-  inventory:
-    "bg-amber-500/10 text-amber-700 ring-1 ring-amber-500/20 dark:text-amber-300",
 }
 
 export function EmployeeView() {
@@ -132,9 +128,7 @@ export function EmployeeView() {
 
   const roleLabels: Record<EmployeeRole, string> = {
     admin: t.employees.roleAdmin,
-    manager: t.employees.roleManager,
     cashier: t.employees.roleCashier,
-    inventory: t.employees.roleInventory,
   }
 
   React.useEffect(() => {
@@ -402,14 +396,8 @@ export function EmployeeView() {
               <SelectContent>
                 <SelectItem value="all">{t.employees.allRoles}</SelectItem>
                 <SelectItem value="admin">{t.employees.roleAdmin}</SelectItem>
-                <SelectItem value="manager">
-                  {t.employees.roleManager}
-                </SelectItem>
                 <SelectItem value="cashier">
                   {t.employees.roleCashier}
-                </SelectItem>
-                <SelectItem value="inventory">
-                  {t.employees.roleInventory}
                 </SelectItem>
               </SelectContent>
             </Select>

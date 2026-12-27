@@ -51,7 +51,7 @@ export function RolePermissionView() {
     "permissions",
   )
   const [roles, setRoles] = React.useState<RoleSummary[]>([])
-  const [selectedRole, setSelectedRole] = React.useState<EmployeeRole>("manager")
+  const [selectedRole, setSelectedRole] = React.useState<EmployeeRole>("cashier")
   const [draftPermissions, setDraftPermissions] = React.useState<
     Record<EmployeeRole, RolePermissionItem[]>
   >({} as Record<EmployeeRole, RolePermissionItem[]>)
@@ -71,21 +71,24 @@ export function RolePermissionView() {
         if (cancelled) {
           return
         }
-        setRoles(data.roles)
+        const allowedRoles = data.roles.filter(
+          (r) => r.role === "admin" || r.role === "cashier",
+        )
+        setRoles(allowedRoles)
 
         const initialDraft = {} as Record<EmployeeRole, RolePermissionItem[]>
-        for (const item of data.roles) {
+        for (const item of allowedRoles) {
           initialDraft[item.role] = item.permissions.map((p) => ({ ...p }))
         }
         setDraftPermissions(initialDraft)
         setDirtyRoles(new Set())
 
         const defaultRole =
-          data.roles.find((r) => !r.isSystemAdmin)?.role ??
-          data.roles[0]?.role ??
-          "manager"
+          allowedRoles.find((r) => !r.isSystemAdmin)?.role ??
+          allowedRoles[0]?.role ??
+          "cashier"
         setSelectedRole((prev) =>
-          data.roles.some((r) => r.role === prev) ? prev : defaultRole,
+          allowedRoles.some((r) => r.role === prev) ? prev : defaultRole,
         )
       } catch (error) {
         if (cancelled) {
@@ -281,7 +284,7 @@ export function RolePermissionView() {
 
               {loading ? (
                 <div className="flex flex-wrap gap-6 py-1">
-                  {Array.from({ length: 4 }).map((_, idx) => (
+                  {Array.from({ length: 2 }).map((_, idx) => (
                     <Skeleton key={idx} className="h-5 w-28 rounded-md" />
                   ))}
                 </div>
@@ -449,7 +452,7 @@ export function RolePermissionView() {
                 </TableHeader>
                 <TableBody>
                   {loading
-                    ? Array.from({ length: 4 }).map((_, idx) => (
+                    ? Array.from({ length: 2 }).map((_, idx) => (
                         <TableRow key={idx} className="h-14 border-dashed">
                           <TableCell className="pl-6">
                             <Skeleton className="h-4 w-5" />

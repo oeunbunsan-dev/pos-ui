@@ -89,9 +89,7 @@ export function EmployeeFormDialog({
 
   const roleLabels: Record<EmployeeRole, string> = {
     admin: t.employees.roleAdmin,
-    manager: t.employees.roleManager,
     cashier: t.employees.roleCashier,
-    inventory: t.employees.roleInventory,
   }
 
   const handleRoleChange = (nextRole: EmployeeRole) => {
@@ -247,14 +245,8 @@ export function EmployeeFormDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="admin">{t.employees.roleAdmin}</SelectItem>
-                  <SelectItem value="manager">
-                    {t.employees.roleManager}
-                  </SelectItem>
                   <SelectItem value="cashier">
                     {t.employees.roleCashier}
-                  </SelectItem>
-                  <SelectItem value="inventory">
-                    {t.employees.roleInventory}
                   </SelectItem>
                 </SelectContent>
               </Select>

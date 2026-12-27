@@ -1,6 +1,6 @@
 import { apiInstance } from "../core"
 
-export type EmployeeRole = "admin" | "manager" | "cashier" | "inventory"
+export type EmployeeRole = "admin" | "cashier"
 
 export type PermissionModule =
   | "dashboard"
@@ -44,6 +44,30 @@ export interface RolePermissionsResponse {
   permissions: RolePermissionItem[]
 }
 
+export type SellerMenuItemId =
+  | "dashboard"
+  | "sales"
+  | "customers"
+  | "items"
+  | "units"
+  | "suppliers"
+  | "receiving"
+  | "reports"
+  | "employees"
+  | "auditLogs"
+
+export interface SellerMenuItemConfig {
+  id: SellerMenuItemId
+  visible: boolean
+  order: number
+  isDefault?: boolean
+}
+
+export interface SellerMenuResponse {
+  items: SellerMenuItemConfig[]
+  defaultItemId?: SellerMenuItemId
+}
+
 export interface MyPermissionsResponse {
   role: EmployeeRole
   isSystemAdmin: boolean
@@ -78,6 +102,27 @@ class RoleService {
     const response = await apiInstance.get<{ data: MyPermissionsResponse }>(
       "/roles/my-permissions",
     )
+    return response.data.data
+  }
+
+  async getSellerMenu(): Promise<SellerMenuResponse> {
+    const response = await apiInstance.get<{ data: SellerMenuResponse }>(
+      "/roles/seller-menu",
+    )
+    return response.data.data
+  }
+
+  async updateSellerMenu(
+    items: SellerMenuItemConfig[],
+    defaultItemId?: SellerMenuItemId,
+  ): Promise<SellerMenuResponse> {
+    const response = await apiInstance.put<{
+      message: string
+      data: SellerMenuResponse
+    }>("/roles/seller-menu", {
+      items,
+      ...(defaultItemId ? { defaultItemId } : {}),
+    })
     return response.data.data
   }
 }

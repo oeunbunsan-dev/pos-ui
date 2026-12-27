@@ -35,16 +35,36 @@ export interface AuthMeResponse {
   username: string
   email: string | null
   phoneNumber: string | null
-  role: "admin" | "manager" | "cashier" | "inventory"
+  role: "admin" | "cashier"
   location: string
   avatarUrl: string | null
+  brandName?: string | null
+  brandSubtitle?: string | null
+  brandLogoUrl?: string | null
   active: boolean
   permissions: string[]
+}
+
+export interface UpdateMePayload {
+  name?: string
+  username?: string
+  email?: string | null
+  phoneNumber?: string | null
+  location?: string
+  avatarUrl?: string | null
+  brandName?: string | null
+  brandSubtitle?: string | null
+  brandLogoUrl?: string | null
 }
 
 class AuthService {
   getMe = async (): Promise<AuthMeResponse> => {
     const res = await apiInstance.get<AuthMeResponse>("/auth/me")
+    return res.data
+  }
+
+  updateMe = async (payload: UpdateMePayload): Promise<AuthMeResponse> => {
+    const res = await apiInstance.patch<AuthMeResponse>("/auth/me", payload)
     return res.data
   }
 

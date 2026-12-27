@@ -1,4 +1,4 @@
-export type EmployeeRole = "admin" | "manager" | "cashier" | "inventory"
+export type EmployeeRole = "admin" | "cashier"
 
 export type PermissionModule =
   | "sales"
@@ -38,9 +38,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
   PermissionModule[]
 > = {
   admin: [...ALL_PERMISSIONS],
-  manager: ["sales", "items", "customers", "suppliers", "receiving", "reports"],
   cashier: ["sales", "customers"],
-  inventory: ["items", "suppliers", "receiving"],
 }
 
 export const INITIAL_EMPLOYEES: Employee[] = [
@@ -57,25 +55,6 @@ export const INITIAL_EMPLOYEES: Employee[] = [
     permissions: [...ALL_PERMISSIONS],
   },
   {
-    id: "emp-2",
-    personId: 2,
-    name: "សុខា រស្មី",
-    username: "sokha.mgr",
-    email: "sokha@pos.local",
-    phoneNumber: "015667788",
-    role: "manager",
-    location: "Phnom Penh",
-    active: true,
-    permissions: [
-      "sales",
-      "items",
-      "customers",
-      "suppliers",
-      "receiving",
-      "reports",
-    ],
-  },
-  {
     id: "emp-3",
     personId: 3,
     name: "Dara Pisey",
@@ -86,18 +65,6 @@ export const INITIAL_EMPLOYEES: Employee[] = [
     location: "Phnom Penh",
     active: true,
     permissions: ["sales", "customers"],
-  },
-  {
-    id: "emp-4",
-    personId: 4,
-    name: "ចាន់ វិចិត្រ",
-    username: "vichetr.stock",
-    email: "vichetr@pos.local",
-    phoneNumber: "092445566",
-    role: "inventory",
-    location: "Siem Reap",
-    active: true,
-    permissions: ["items", "suppliers", "receiving"],
   },
   {
     id: "emp-5",
@@ -122,18 +89,6 @@ export const INITIAL_EMPLOYEES: Employee[] = [
     location: "Battambang",
     active: false,
     permissions: ["sales", "customers"],
-  },
-  {
-    id: "emp-7",
-    personId: 7,
-    name: "Vannak Chea",
-    username: "vannak.inv",
-    email: "vannak@pos.local",
-    phoneNumber: "096889911",
-    role: "inventory",
-    location: "Phnom Penh",
-    active: true,
-    permissions: ["items", "suppliers", "receiving"],
   },
 ]
 

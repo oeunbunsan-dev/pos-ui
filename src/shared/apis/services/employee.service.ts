@@ -1,6 +1,6 @@
 import { apiInstance } from "../core"
 
-export type EmployeeRole = "admin" | "manager" | "cashier" | "inventory"
+export type EmployeeRole = "admin" | "cashier"
 
 export type EmployeePermission =
   | "sales"
