@@ -496,6 +496,28 @@ export interface TranslationDictionary {
     checkoutError: string
     barcodeNotFound: string
     barcodeOutOfStock: string
+    pauseSale: string
+    pausedSales: string
+    pauseSaleTitle: string
+    pauseSaleDesc: string
+    pauseNoteLabel: string
+    pauseNotePlaceholder: string
+    pauseSaleConfirm: string
+    pauseSaleSuccess: string
+    pauseSaleError: string
+    pausedSalesTitle: string
+    pausedSalesDesc: string
+    noPausedSalesTitle: string
+    noPausedSalesDesc: string
+    resumeSale: string
+    resumedBadge: string
+    discardPausedSale: string
+    discardPausedSuccess: string
+    resumeSaleSuccess: string
+    resumeConflictTitle: string
+    resumeConflictDesc: string
+    resumeSwapAction: string
+    resumeReplaceAction: string
   }
   suppliers: {
     searchPlaceholder: string

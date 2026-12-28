@@ -9,6 +9,7 @@ import {
   ChevronsRight,
   Minus,
   Package,
+  PauseCircle,
   Plus,
   Receipt,
   Search,
@@ -55,12 +56,20 @@ import { itemService } from "@/src/shared/apis/services/item.service"
 import type { ItemApiRecord } from "@/src/shared/apis/services/item.service"
 import { formatStockBreakdown } from "@/src/shared/features/items/utils/stock-breakdown"
 import { saleService } from "@/src/shared/apis/services/sale.service"
-import type { SaleApiRecord } from "@/src/shared/apis/services/sale.service"
+import type {
+  HeldSaleApiRecord,
+  SaleApiRecord,
+} from "@/src/shared/apis/services/sale.service"
 import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import {
   CustomerFormDialog,
   type CustomerFormValues,
 } from "@/src/shared/features/customer/components/customer-form-dialog"
+import {
+  PauseSaleDialog,
+  PausedSalesSheet,
+  ResumeConflictDialog,
+} from "@/src/shared/features/sales/components/paused-sales-dialogs"
 import { SaleImagePreviewDialog } from "@/src/shared/features/sales/components/sale-image-preview-dialog"
 import { SaleReceiptDialog } from "@/src/shared/features/sales/components/sale-receipt-dialog"
 import {
@@ -351,7 +360,64 @@ export function SaleView() {
     null
   )
   const [sellerName, setSellerName] = React.useState<string>("")
+  const [heldSales, setHeldSales] = React.useState<HeldSaleApiRecord[]>([])
+  const [activeHeldSale, setActiveHeldSale] = React.useState<{
+    id: string
+    holdCode: string
+    note: string | null
+  } | null>(null)
+  const [pauseDialogOpen, setPauseDialogOpen] = React.useState(false)
+  const [pausedSheetOpen, setPausedSheetOpen] = React.useState(false)
+  const [pendingResumeSale, setPendingResumeSale] =
+    React.useState<HeldSaleApiRecord | null>(null)
+  const [isHoldingSale, setIsHoldingSale] = React.useState(false)
+  const [resumingHeldId, setResumingHeldId] = React.useState<string | null>(
+    null
+  )
+  const [discardingHeldId, setDiscardingHeldId] = React.useState<string | null>(
+    null
+  )
   const previewOpen = previewItem !== null
+  const anyOverlayOpen =
+    receiptOpen ||
+    createCustomerOpen ||
+    confirmSaleOpen ||
+    previewOpen ||
+    pauseDialogOpen ||
+    pausedSheetOpen ||
+    pendingResumeSale !== null
+
+  const fetchHeldSales = React.useCallback(async () => {
+    try {
+      const list = await saleService.listHeldSales()
+      setHeldSales(list)
+    } catch (error) {
+      devLog.error("Error fetching paused sales:", error)
+    }
+  }, [])
+
+  React.useEffect(() => {
+    let isCurrentRequest = true
+
+    const loadHeldSales = async () => {
+      try {
+        const list = await saleService.listHeldSales()
+        if (isCurrentRequest) {
+          setHeldSales(list)
+        }
+      } catch (error) {
+        if (isCurrentRequest) {
+          devLog.error("Error fetching paused sales:", error)
+        }
+      }
+    }
+
+    void loadHeldSales()
+
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [refreshKey])
 
   React.useEffect(() => {
     let active = true
@@ -378,10 +444,26 @@ export function SaleView() {
   const rapidInputCountRef = React.useRef<number>(0)
 
   React.useEffect(() => {
-    if (!receiptOpen && !createCustomerOpen && !confirmSaleOpen && !previewOpen) {
+    if (!anyOverlayOpen) {
       searchInputRef.current?.focus({ preventScroll: true })
     }
-  }, [receiptOpen, createCustomerOpen, confirmSaleOpen, previewOpen])
+  }, [anyOverlayOpen])
+
+  React.useEffect(() => {
+    const handleShortcutKeyDown = (event: KeyboardEvent) => {
+      if (anyOverlayOpen) return
+      if (event.key === "F8" && cart.length > 0 && !isSubmitting) {
+        event.preventDefault()
+        setPauseDialogOpen(true)
+      } else if (event.key === "F9") {
+        event.preventDefault()
+        void fetchHeldSales()
+        setPausedSheetOpen(true)
+      }
+    }
+    window.addEventListener("keydown", handleShortcutKeyDown)
+    return () => window.removeEventListener("keydown", handleShortcutKeyDown)
+  }, [anyOverlayOpen, cart.length, fetchHeldSales, isSubmitting])
 
   React.useEffect(() => {
     return () => {
@@ -392,7 +474,7 @@ export function SaleView() {
   }, [])
 
   React.useEffect(() => {
-    if (receiptOpen || createCustomerOpen || confirmSaleOpen || previewOpen) return
+    if (anyOverlayOpen) return
 
     const handlePointerUp = (event: PointerEvent) => {
       const target = event.target
@@ -422,7 +504,7 @@ export function SaleView() {
     return () => {
       document.removeEventListener("pointerup", handlePointerUp)
     }
-  }, [receiptOpen, createCustomerOpen, confirmSaleOpen, previewOpen])
+  }, [anyOverlayOpen])
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -850,7 +932,7 @@ export function SaleView() {
     (code) => {
       void handleBarcodeScan(code)
     },
-    { enabled: !receiptOpen && !confirmSaleOpen && !previewOpen }
+    { enabled: !anyOverlayOpen }
   )
 
   const clearScanAutoSubmit = React.useCallback(() => {
@@ -1191,11 +1273,240 @@ export function SaleView() {
 
   const handleClearCart = () => {
     setCart([])
+    setActiveHeldSale(null)
     setOpenDiscountLineKey(null)
     setAmountReceivedUsd("")
     setAmountReceivedKhr("")
     setCustomerId("walk-in")
     setCheckoutError("")
+  }
+
+  const buildCartLinesPayload = React.useCallback(
+    () =>
+      cart.map((line) => {
+        const discType = line.discountType ?? "percent"
+        const discVal = Number((line.discountValue ?? 0).toFixed(2))
+        return {
+          itemId: line.item.id,
+          ...(line.unitId ? { itemUnitId: line.unitId } : {}),
+          quantity: line.quantity,
+          ...(discVal > 0
+            ? { discountType: discType, discountValue: discVal }
+            : {}),
+        }
+      }),
+    [cart]
+  )
+
+  const handlePauseCurrentSale = async (note: string) => {
+    if (cart.length === 0 || isHoldingSale) return
+    setIsHoldingSale(true)
+    try {
+      const created = await saleService.holdSale({
+        customerId: customerId === "walk-in" ? null : customerId,
+        note: note || null,
+        discountPercent: 0,
+        lines: buildCartLinesPayload(),
+      })
+
+      if (activeHeldSale && activeHeldSale.id !== created.id) {
+        await saleService.deleteHeldSale(activeHeldSale.id).catch(() => {
+          // Ignore if already removed
+        })
+      }
+
+      handleClearCart()
+      setPauseDialogOpen(false)
+      await fetchHeldSales()
+      toast.add({
+        type: "success",
+        title: t.sales.pauseSaleSuccess,
+        description: `${created.holdCode}${created.note ? ` · ${created.note}` : ""}`,
+      })
+    } catch (error) {
+      devLog.error("Error pausing sale:", error)
+      toast.add({
+        type: "error",
+        title: t.sales.pauseSaleError,
+        description: formatApiError(error, t.sales.pauseSaleError),
+      })
+    } finally {
+      setIsHoldingSale(false)
+    }
+  }
+
+  const executeResumeHeldSale = async (heldId: string) => {
+    setResumingHeldId(heldId)
+    try {
+      const hydrated = await saleService.getHeldSaleById(heldId)
+      const resumedCart: CartLine[] = hydrated.lines.map((line, idx) => {
+        const mappedUnits: SaleItemUnit[] = (line.item.units ?? []).map((u) => ({
+          id: u.id,
+          unitName: u.unitName,
+          conversionFactor: u.conversionFactor,
+          barcode: u.barcode ?? null,
+          costPrice: Number(u.costPrice) || 0,
+          sellingPrice: Number(u.sellingPrice) || 0,
+          isBaseUnit: u.isBaseUnit,
+          isDefaultSale: u.isDefaultSale,
+          isDefaultReceive: u.isDefaultReceive,
+        }))
+
+        const catalogItem: SaleCatalogItem = {
+          id: line.item.id,
+          name: line.item.name,
+          upc: line.item.upc ?? "",
+          category: line.item.categoryFullPath,
+          baseUnit: line.item.baseUnit ?? "pcs",
+          price: Number(line.item.sellingPrice) || 0,
+          stock: line.item.quantity,
+          lowStockThreshold: line.item.lowStockThreshold ?? 5,
+          imageUrl: line.item.imageUrl ?? null,
+          accent: ACCENTS[idx % ACCENTS.length],
+          units: mappedUnits,
+        }
+
+        const unitId = line.itemUnitId ?? null
+        return {
+          lineKey: makeLineKey(catalogItem.id, unitId),
+          item: catalogItem,
+          unitId,
+          unitName: line.unitName,
+          conversionFactor: line.conversionFactor,
+          unitPrice: line.unitPrice,
+          quantity: line.quantity,
+          discountType: line.discountType === "amount" ? "amount" : "percent",
+          discountValue: line.discountValue ?? 0,
+        }
+      })
+
+      if (hydrated.customerId) {
+        const nextCustomerId = hydrated.customerId
+        setCustomers((prev) => {
+          if (prev.some((c) => c.id === nextCustomerId)) return prev
+          return [
+            {
+              id: nextCustomerId,
+              name: hydrated.customerName,
+              phoneNumber: hydrated.customerPhone ?? "",
+              address: "",
+              debtBalance: hydrated.customerDebtBalance ?? 0,
+            },
+            ...prev,
+          ]
+        })
+        setCustomerId(nextCustomerId)
+      } else {
+        setCustomerId("walk-in")
+      }
+
+      setCart(resumedCart)
+      setActiveHeldSale({
+        id: hydrated.id,
+        holdCode: hydrated.holdCode,
+        note: hydrated.note,
+      })
+      setOpenDiscountLineKey(null)
+      setAmountReceivedUsd("")
+      setAmountReceivedKhr("")
+      setCheckoutError("")
+      setPausedSheetOpen(false)
+      setPendingResumeSale(null)
+
+      toast.add({
+        type: "success",
+        title: t.sales.resumeSaleSuccess,
+        description: `${hydrated.holdCode} · ${hydrated.customerName}`,
+      })
+
+      if (hydrated.warnings.length > 0) {
+        toast.add({
+          type: "warning",
+          title: hydrated.holdCode,
+          description: hydrated.warnings.join(" "),
+        })
+      }
+    } catch (error) {
+      devLog.error("Error resuming paused sale:", error)
+      toast.add({
+        type: "error",
+        title: t.sales.requestError,
+        description: formatApiError(error, t.sales.requestError),
+      })
+      await fetchHeldSales()
+    } finally {
+      setResumingHeldId(null)
+    }
+  }
+
+  const handleRequestResumeHeldSale = (held: HeldSaleApiRecord) => {
+    if (activeHeldSale?.id === held.id) {
+      setPausedSheetOpen(false)
+      return
+    }
+    if (cart.length > 0) {
+      setPendingResumeSale(held)
+      return
+    }
+    void executeResumeHeldSale(held.id)
+  }
+
+  const handleSwapAndResume = async () => {
+    if (!pendingResumeSale || isHoldingSale || resumingHeldId) return
+    const target = pendingResumeSale
+    setIsHoldingSale(true)
+    try {
+      const created = await saleService.holdSale({
+        customerId: customerId === "walk-in" ? null : customerId,
+        note: activeHeldSale?.note ?? null,
+        discountPercent: 0,
+        lines: buildCartLinesPayload(),
+      })
+      if (activeHeldSale && activeHeldSale.id !== created.id) {
+        await saleService.deleteHeldSale(activeHeldSale.id).catch(() => {})
+      }
+      await fetchHeldSales()
+      await executeResumeHeldSale(target.id)
+    } catch (error) {
+      devLog.error("Error swapping paused sale:", error)
+      toast.add({
+        type: "error",
+        title: t.sales.pauseSaleError,
+        description: formatApiError(error, t.sales.pauseSaleError),
+      })
+    } finally {
+      setIsHoldingSale(false)
+    }
+  }
+
+  const handleReplaceAndResume = async () => {
+    if (!pendingResumeSale || resumingHeldId) return
+    await executeResumeHeldSale(pendingResumeSale.id)
+  }
+
+  const handleDiscardHeldSale = async (heldId: string) => {
+    if (discardingHeldId) return
+    setDiscardingHeldId(heldId)
+    try {
+      await saleService.deleteHeldSale(heldId)
+      if (activeHeldSale?.id === heldId) {
+        setActiveHeldSale(null)
+      }
+      setHeldSales((prev) => prev.filter((item) => item.id !== heldId))
+      toast.add({
+        type: "success",
+        title: t.sales.discardPausedSuccess,
+      })
+    } catch (error) {
+      devLog.error("Error discarding paused sale:", error)
+      toast.add({
+        type: "error",
+        title: t.sales.requestError,
+        description: formatApiError(error, t.sales.requestError),
+      })
+    } finally {
+      setDiscardingHeldId(null)
+    }
   }
 
   const handleCompleteSale = async () => {
@@ -1209,21 +1520,11 @@ export function SaleView() {
     try {
       const response = await saleService.createSale({
         customerId: customerId === "walk-in" ? null : customerId,
+        heldSaleId: activeHeldSale?.id ?? null,
         paymentMethod: "cash",
         discountPercent: 0,
         paid: paidAmount,
-        lines: cart.map((line) => {
-          const discType = line.discountType ?? "percent"
-          const discVal = Number((line.discountValue ?? 0).toFixed(2))
-          return {
-            itemId: line.item.id,
-            ...(line.unitId ? { itemUnitId: line.unitId } : {}),
-            quantity: line.quantity,
-            ...(discVal > 0
-              ? { discountType: discType, discountValue: discVal }
-              : {}),
-          }
-        }),
+        lines: buildCartLinesPayload(),
       })
 
       const receipt = mapSaleResponseToReceipt(
@@ -1234,6 +1535,7 @@ export function SaleView() {
         sellerName || undefined,
       )
       setCompletedSale(receipt)
+      setActiveHeldSale(null)
       setConfirmSaleOpen(false)
       setAmountReceivedUsd("")
       setAmountReceivedKhr("")
@@ -1682,26 +1984,35 @@ export function SaleView() {
 
       {/* Right: Cart & Checkout Panel */}
       <Card className="gap-0 overflow-hidden py-0 shadow-xs xl:sticky xl:top-20 xl:h-[calc(100svh-6.5rem)]">
-        <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 border-b px-4 py-3.5">
-          <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600">
-              <ShoppingCart className="size-4" />
+        <CardHeader className="flex shrink-0 flex-col gap-2.5 border-b px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600">
+                <ShoppingCart className="size-4" />
+              </div>
+              <CardTitle className="truncate text-sm font-semibold">
+                {t.sales.cartTitle}
+              </CardTitle>
             </div>
-            <CardTitle className="text-sm font-semibold">
-              {t.sales.cartTitle}
-            </CardTitle>
+            <Badge
+              variant="secondary"
+              className="shrink-0 rounded-full text-xs whitespace-nowrap tabular-nums"
+            >
+              {totalItemsCount} {t.sales.itemsCount}
+            </Badge>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center justify-between gap-2">
             <div
               role="group"
               aria-label={t.sales.currency}
-              className="flex items-center rounded-lg border bg-muted/60 p-0.5"
+              className="inline-flex shrink-0 items-center rounded-lg border bg-muted/60 p-0.5"
             >
               <button
                 type="button"
                 onClick={() => handleCurrencyChange("usd")}
                 aria-pressed={!isKhr}
-                className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors ${!isKhr
+                className={`h-6 rounded-md px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${!isKhr
                   ? "bg-blue-600 text-white shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -1712,7 +2023,7 @@ export function SaleView() {
                 type="button"
                 onClick={() => handleCurrencyChange("khr")}
                 aria-pressed={isKhr}
-                className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors ${isKhr
+                className={`h-6 rounded-md px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${isKhr
                   ? "bg-blue-600 text-white shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -1720,12 +2031,30 @@ export function SaleView() {
                 ៛ KHR
               </button>
             </div>
-            <Badge
-              variant="secondary"
-              className="rounded-full text-xs tabular-nums"
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void fetchHeldSales()
+                setPausedSheetOpen(true)
+              }}
+              title={`${t.sales.pausedSalesTitle} (F9)`}
+              className={`h-7 shrink-0 gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap ${
+                heldSales.length > 0
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                  : "text-muted-foreground"
+              }`}
             >
-              {totalItemsCount} {t.sales.itemsCount}
-            </Badge>
+              <PauseCircle className="size-3.5 shrink-0" />
+              <span>{t.sales.pausedSales}</span>
+              {heldSales.length > 0 && (
+                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white tabular-nums">
+                  {heldSales.length}
+                </span>
+              )}
+            </Button>
           </div>
         </CardHeader>
 
@@ -1777,6 +2106,29 @@ export function SaleView() {
               <span className="font-bold text-rose-700 tabular-nums dark:text-rose-300">
                 {formatPrice(oldDebt)}
               </span>
+            </div>
+          )}
+          {activeHeldSale && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs">
+              <div className="flex min-w-0 items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                <PauseCircle className="size-3.5 shrink-0" />
+                <span className="font-mono font-semibold">
+                  {activeHeldSale.holdCode}
+                </span>
+                {activeHeldSale.note && (
+                  <span className="truncate text-amber-700/90 dark:text-amber-200/90">
+                    · {activeHeldSale.note}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveHeldSale(null)}
+                aria-label="Unlink paused sale"
+                className="rounded p-0.5 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
           )}
         </div>
@@ -2279,15 +2631,26 @@ export function SaleView() {
           )}
 
           {/* Action Buttons */}
-          <div className="grid grid-cols-[auto_1fr] gap-2 pt-1">
+          <div className="grid grid-cols-[auto_auto_1fr] gap-2 pt-1">
             <Button
               type="button"
               variant="outline"
               onClick={handleClearCart}
-              disabled={cart.length === 0 || isSubmitting}
+              disabled={cart.length === 0 || isSubmitting || isHoldingSale}
               className="h-10 px-3"
             >
               {t.sales.clearCart}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPauseDialogOpen(true)}
+              disabled={cart.length === 0 || isSubmitting || isHoldingSale}
+              title={`${t.sales.pauseSaleTitle} (F8)`}
+              className="h-10 gap-1.5 border-amber-500/40 px-3 text-amber-700 hover:bg-amber-500/10 hover:text-amber-800 dark:text-amber-300"
+            >
+              <PauseCircle className="size-4" />
+              <span>{t.sales.pauseSale}</span>
             </Button>
             <Button
               type="button"
@@ -2296,7 +2659,7 @@ export function SaleView() {
                 setAmountReceivedKhr("")
                 setConfirmSaleOpen(true)
               }}
-              disabled={!canCheckout || isSubmitting}
+              disabled={!canCheckout || isSubmitting || isHoldingSale}
               className="h-10 gap-1.5 bg-blue-600 text-white shadow-xs hover:bg-blue-700"
             >
               <Receipt className="size-4" />
@@ -2615,6 +2978,43 @@ export function SaleView() {
           previewItem ? SALES_STOCK_ENABLED && previewItem.stock === 0 : false
         }
         onAddToCart={(item) => handleAddToCart(item)}
+      />
+
+      <PauseSaleDialog
+        key={pauseDialogOpen ? "pause-sale-open" : "pause-sale-closed"}
+        open={pauseDialogOpen}
+        onOpenChange={setPauseDialogOpen}
+        customerName={selectedCustomer.name}
+        itemCount={totalItemsCount}
+        formattedTotal={
+          isKhr ? formatKhrAmount(grandTotalKhr) : formatUsd(grandTotal)
+        }
+        initialNote={activeHeldSale?.note ?? ""}
+        isSubmitting={isHoldingSale}
+        onConfirm={handlePauseCurrentSale}
+      />
+
+      <PausedSalesSheet
+        open={pausedSheetOpen}
+        onOpenChange={setPausedSheetOpen}
+        heldSales={heldSales}
+        activeHeldSaleId={activeHeldSale?.id ?? null}
+        formatPrice={formatPrice}
+        resumingId={resumingHeldId}
+        discardingId={discardingHeldId}
+        onResume={handleRequestResumeHeldSale}
+        onDiscard={(id) => void handleDiscardHeldSale(id)}
+      />
+
+      <ResumeConflictDialog
+        open={pendingResumeSale !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingResumeSale(null)
+        }}
+        targetHoldCode={pendingResumeSale?.holdCode ?? ""}
+        isBusy={isHoldingSale || resumingHeldId !== null}
+        onSwap={handleSwapAndResume}
+        onReplace={handleReplaceAndResume}
       />
     </div>
   )

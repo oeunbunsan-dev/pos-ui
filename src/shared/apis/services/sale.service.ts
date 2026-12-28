@@ -14,10 +14,79 @@ export interface CreateSaleLineInput {
 
 export interface CreateSaleInput {
   customerId?: string | null
+  heldSaleId?: string | null
   paymentMethod: SalePaymentMethod
   discountPercent?: number
   paid: number
   lines: CreateSaleLineInput[]
+}
+
+export interface CreateHeldSaleInput {
+  customerId?: string | null
+  note?: string | null
+  discountPercent?: number
+  lines: CreateSaleLineInput[]
+}
+
+export interface HeldSaleLineSnapshot {
+  itemId: string
+  itemUnitId?: string | null
+  itemName: string
+  unitName: string
+  conversionFactor: number
+  unitPrice: number
+  quantity: number
+  discountType?: "percent" | "amount"
+  discountValue?: number
+}
+
+export interface HydratedHeldSaleLine extends HeldSaleLineSnapshot {
+  item: {
+    id: string
+    name: string
+    upc: string
+    categoryFullPath: string
+    baseUnit: string
+    sellingPrice: number
+    quantity: number | null
+    lowStockThreshold: number
+    imageUrl: string | null
+    units: Array<{
+      id: string
+      unitName: string
+      conversionFactor: number
+      barcode: string | null
+      costPrice: number
+      sellingPrice: number
+      isBaseUnit: boolean
+      isDefaultSale: boolean
+      isDefaultReceive: boolean
+    }>
+  }
+}
+
+export interface HeldSaleApiRecord {
+  id: string
+  holdCode: string
+  note: string | null
+  customerId: string | null
+  customerName: string
+  customerPhone?: string | null
+  customerDebtBalance?: number
+  employeeId: string
+  employeeName: string | null
+  discountPercent: number
+  estimatedTotal: number
+  itemCount: number
+  lines: HeldSaleLineSnapshot[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface HydratedHeldSaleApiRecord
+  extends Omit<HeldSaleApiRecord, "lines"> {
+  lines: HydratedHeldSaleLine[]
+  warnings: string[]
 }
 
 export interface SaleLineApiRecord {
@@ -131,6 +200,38 @@ class SaleService {
     >(`/sales/${id}/refund`)
     notifyStockAlertsUpdated()
     return unwrapSaleRecord(res.data)
+  }
+
+  // Pause/hold current cart without deducting stock
+  holdSale = async (
+    payload: CreateHeldSaleInput,
+  ): Promise<HeldSaleApiRecord> => {
+    const res = await apiInstance.post<{
+      message?: string
+      data: HeldSaleApiRecord
+    }>("/sales/held", payload)
+    return res.data.data
+  }
+
+  // List all active paused/held sales
+  listHeldSales = async (): Promise<HeldSaleApiRecord[]> => {
+    const res = await apiInstance.get<{ data: HeldSaleApiRecord[] }>(
+      "/sales/held",
+    )
+    return Array.isArray(res.data?.data) ? res.data.data : []
+  }
+
+  // Get hydrated paused sale with live item prices & units for resuming
+  getHeldSaleById = async (id: string): Promise<HydratedHeldSaleApiRecord> => {
+    const res = await apiInstance.get<{ data: HydratedHeldSaleApiRecord }>(
+      `/sales/held/${id}`,
+    )
+    return res.data.data
+  }
+
+  // Discard a paused sale
+  deleteHeldSale = async (id: string): Promise<void> => {
+    await apiInstance.delete(`/sales/held/${id}`)
   }
 }
 
