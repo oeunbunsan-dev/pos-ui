@@ -9,6 +9,7 @@ import {
   IdCard,
   ListOrdered,
   Package,
+  ReceiptText,
   Ruler,
   ScrollText,
   ShieldCheck,
@@ -27,6 +28,7 @@ export type NavSectionId =
   | "reports"
   | "receiving"
   | "sales"
+  | "invoices"
   | "employees"
   | "roles"
   | "menuConfig"
@@ -107,6 +109,14 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/sales",
     description: "Point of sale register, checkout, and order history",
     icon: ShoppingCart,
+    permissionModule: "sales",
+  },
+  {
+    id: "invoices",
+    label: "Invoices",
+    href: "/invoices",
+    description: "Browse, search, view, and reprint all sales invoices",
+    icon: ReceiptText,
     permissionModule: "sales",
   },
   {

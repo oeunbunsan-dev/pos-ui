@@ -47,6 +47,7 @@ export interface RolePermissionsResponse {
 export type SellerMenuItemId =
   | "dashboard"
   | "sales"
+  | "invoices"
   | "customers"
   | "items"
   | "units"

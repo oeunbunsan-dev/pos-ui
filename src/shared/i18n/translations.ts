@@ -21,6 +21,7 @@ export interface TranslationDictionary {
     reports: string
     receiving: string
     sales: string
+    invoices: string
     employees: string
     roles: string
     menuConfig: string
@@ -38,6 +39,7 @@ export interface TranslationDictionary {
     reports: string
     receiving: string
     sales: string
+    invoices: string
     employees: string
     roles: string
     menuConfig: string
@@ -872,6 +874,45 @@ export interface TranslationDictionary {
     restoreSuccessDesc: string
     restoreErrorTitle: string
     invalidFileError: string
+    loadErrorTitle: string
+  }
+  invoicesPage: {
+    title: string
+    subtitle: string
+    searchPlaceholder: string
+    allStatuses: string
+    statusCompleted: string
+    statusRefunded: string
+    fromDate: string
+    toDate: string
+    clearFilters: string
+    refresh: string
+    totalInvoices: string
+    pageRevenue: string
+    completedCount: string
+    refundedCount: string
+    colInvoiceNo: string
+    colDate: string
+    colCustomer: string
+    colSeller: string
+    colItems: string
+    colTotal: string
+    colPaid: string
+    colStatus: string
+    colActions: string
+    viewInvoice: string
+    printInvoice: string
+    refundInvoice: string
+    closeReceipt: string
+    refundConfirmTitle: string
+    refundConfirmDesc: string
+    refundConfirmCancel: string
+    refundConfirmAction: string
+    refundSuccessTitle: string
+    refundSuccessDesc: string
+    refundErrorTitle: string
+    emptyTitle: string
+    emptyDesc: string
     loadErrorTitle: string
   }
   errorBoundary: {

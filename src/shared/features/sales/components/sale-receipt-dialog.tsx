@@ -35,6 +35,7 @@ interface SaleReceiptDialogProps {
   onOpenChange: (open: boolean) => void
   onNewSale: () => void
   currency?: SaleCurrency
+  primaryActionLabel?: string
 }
 
 export function SaleReceiptDialog({
@@ -43,6 +44,7 @@ export function SaleReceiptDialog({
   onOpenChange,
   onNewSale,
   currency = "usd",
+  primaryActionLabel,
 }: SaleReceiptDialogProps) {
   const { t, khrRate } = useAppSettings()
   const [pageState, setPageState] = React.useState<{
@@ -199,8 +201,8 @@ export function SaleReceiptDialog({
             onClick={onNewSale}
             className="flex-1 bg-blue-600 text-white hover:bg-blue-700"
           >
-            <RotateCcw className="size-4" />
-            {t.sales.newSale}
+            {!primaryActionLabel && <RotateCcw className="size-4" />}
+            {primaryActionLabel ?? t.sales.newSale}
           </Button>
         </DialogFooter>
       </DialogContent>

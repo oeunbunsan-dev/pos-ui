@@ -18,6 +18,7 @@ import {
   User,
   UserPlus,
   X,
+  ZoomIn,
 } from "lucide-react"
 
 import {
@@ -60,6 +61,7 @@ import {
   CustomerFormDialog,
   type CustomerFormValues,
 } from "@/src/shared/features/customer/components/customer-form-dialog"
+import { SaleImagePreviewDialog } from "@/src/shared/features/sales/components/sale-image-preview-dialog"
 import { SaleReceiptDialog } from "@/src/shared/features/sales/components/sale-receipt-dialog"
 import {
   computeCartLinePricing,
@@ -345,7 +347,11 @@ export function SaleView() {
   const [receiptOpen, setReceiptOpen] = React.useState(false)
   const [confirmSaleOpen, setConfirmSaleOpen] = React.useState(false)
   const [createCustomerOpen, setCreateCustomerOpen] = React.useState(false)
+  const [previewItem, setPreviewItem] = React.useState<SaleCatalogItem | null>(
+    null
+  )
   const [sellerName, setSellerName] = React.useState<string>("")
+  const previewOpen = previewItem !== null
 
   React.useEffect(() => {
     let active = true
@@ -372,10 +378,10 @@ export function SaleView() {
   const rapidInputCountRef = React.useRef<number>(0)
 
   React.useEffect(() => {
-    if (!receiptOpen && !createCustomerOpen && !confirmSaleOpen) {
+    if (!receiptOpen && !createCustomerOpen && !confirmSaleOpen && !previewOpen) {
       searchInputRef.current?.focus({ preventScroll: true })
     }
-  }, [receiptOpen, createCustomerOpen, confirmSaleOpen])
+  }, [receiptOpen, createCustomerOpen, confirmSaleOpen, previewOpen])
 
   React.useEffect(() => {
     return () => {
@@ -386,7 +392,7 @@ export function SaleView() {
   }, [])
 
   React.useEffect(() => {
-    if (receiptOpen || createCustomerOpen || confirmSaleOpen) return
+    if (receiptOpen || createCustomerOpen || confirmSaleOpen || previewOpen) return
 
     const handlePointerUp = (event: PointerEvent) => {
       const target = event.target
@@ -416,7 +422,7 @@ export function SaleView() {
     return () => {
       document.removeEventListener("pointerup", handlePointerUp)
     }
-  }, [receiptOpen, createCustomerOpen, confirmSaleOpen])
+  }, [receiptOpen, createCustomerOpen, confirmSaleOpen, previewOpen])
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -844,7 +850,7 @@ export function SaleView() {
     (code) => {
       void handleBarcodeScan(code)
     },
-    { enabled: !receiptOpen && !confirmSaleOpen }
+    { enabled: !receiptOpen && !confirmSaleOpen && !previewOpen }
   )
 
   const clearScanAutoSubmit = React.useCallback(() => {
@@ -1271,69 +1277,71 @@ export function SaleView() {
   return (
     <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_400px]">
       {/* Left: Product Catalog */}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 shadow-2xs">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              ref={searchInputRef}
-              value={searchQuery}
-              onChange={handleSearchChange}
-              onPaste={handleSearchPaste}
-              onKeyDown={handleSearchKeyDown}
-              placeholder={t.sales.searchPlaceholder}
-              className="h-10 bg-muted/40 pr-10 pl-9 focus-visible:bg-background"
-            />
-            <Barcode className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground/60" />
-          </div>
+      <div className="flex min-w-0 flex-col gap-4 xl:min-h-[calc(100svh-6.5rem)]">
+        <div className="sticky top-14 z-10 -mx-1 -mt-4 bg-background/85 px-1 pt-4 pb-1 backdrop-blur-md lg:-mt-6 lg:pt-6">
+          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 shadow-2xs">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={handleSearchChange}
+                onPaste={handleSearchPaste}
+                onKeyDown={handleSearchKeyDown}
+                placeholder={t.sales.searchPlaceholder}
+                className="h-10 bg-muted/40 pr-10 pl-9 focus-visible:bg-background"
+              />
+              <Barcode className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground/60" />
+            </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategory("all")
-                setCurrentPage(1)
-              }}
-              className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === "all"
-                ? "bg-blue-600 text-white shadow-2xs"
-                : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-            >
-              {t.sales.allCategories}
-            </button>
-            {categories.map((category) => (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                key={category}
                 type="button"
                 onClick={() => {
-                  setSelectedCategory(category)
+                  setSelectedCategory("all")
                   setCurrentPage(1)
                 }}
-                className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === category
+                className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === "all"
                   ? "bg-blue-600 text-white shadow-2xs"
                   : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
               >
-                {category}
+                {t.sales.allCategories}
               </button>
-            ))}
+              {categories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(category)
+                    setCurrentPage(1)
+                  }}
+                  className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === category
+                    ? "bg-blue-600 text-white shadow-2xs"
+                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                >
+                  {category}
+                </button>
+              ))}
 
-            {SALES_STOCK_ENABLED && (
-              <button
-                type="button"
-                onClick={() => {
-                  setInStockOnly((prev) => !prev)
-                  setCurrentPage(1)
-                }}
-                aria-pressed={inStockOnly}
-                className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${inStockOnly
-                  ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-              >
-                {t.sales.inStockOnly}
-              </button>
-            )}
+              {SALES_STOCK_ENABLED && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInStockOnly((prev) => !prev)
+                    setCurrentPage(1)
+                  }}
+                  aria-pressed={inStockOnly}
+                  className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${inStockOnly
+                    ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                >
+                  {t.sales.inStockOnly}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1363,6 +1371,7 @@ export function SaleView() {
               const inCartQty = cartQtyMap.get(item.id) ?? 0
               const inCartBaseQty = cartBaseQtyMap.get(item.id) ?? 0
               const isOutOfStock = SALES_STOCK_ENABLED && item.stock === 0
+              const resolvedImageUrl = resolveImageUrl(item.imageUrl)
               const sortedUnits =
                 item.units && item.units.length > 1
                   ? [...item.units].sort(
@@ -1388,7 +1397,7 @@ export function SaleView() {
                       handleAddToCart(item)
                     }
                   }}
-                  className={`group relative flex flex-col justify-between rounded-xl border bg-card p-3.5 text-left shadow-2xs transition-all duration-150 ${isOutOfStock
+                  className={`group relative flex flex-col overflow-hidden rounded-xl border bg-card text-left shadow-2xs transition-all duration-150 ${isOutOfStock
                     ? "cursor-not-allowed opacity-55"
                     : inCartQty > 0
                       ? "cursor-pointer border-blue-600 ring-2 ring-blue-600/20 hover:shadow-sm"
@@ -1396,33 +1405,55 @@ export function SaleView() {
                     }`}
                 >
                   {inCartQty > 0 && (
-                    <Badge className="absolute top-2.5 right-2.5 h-5.5 min-w-5.5 justify-center rounded-full bg-blue-600 px-1.5 text-[11px] font-semibold text-white tabular-nums">
+                    <Badge className="pointer-events-none absolute top-2 right-2 z-[1] h-6 min-w-6 justify-center rounded-full bg-blue-600 px-1.5 text-[11px] font-semibold text-white shadow-sm ring-2 ring-background tabular-nums">
                       {inCartQty}
                     </Badge>
                   )}
 
-                  <div className="space-y-2.5">
-                    {resolveImageUrl(item.imageUrl) ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={resolveImageUrl(item.imageUrl)}
-                        alt={item.name}
-                        className="size-10 rounded-xl border object-cover"
-                      />
+                  {/* Product Image Area */}
+                  <div className="relative aspect-[4/3] w-full overflow-hidden border-b bg-muted/30">
+                    {resolvedImageUrl ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setPreviewItem(item)
+                        }}
+                        onKeyDown={(e) => {
+                          e.stopPropagation()
+                        }}
+                        aria-label={`Preview ${item.name}`}
+                        title={item.name}
+                        className="group/img relative block size-full cursor-zoom-in overflow-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none focus-visible:ring-inset"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={resolvedImageUrl}
+                          alt={item.name}
+                          loading="lazy"
+                          className="size-full object-cover transition-transform duration-200 group-hover/img:scale-105"
+                        />
+                        <span className="pointer-events-none absolute right-2 bottom-2 flex size-7 items-center justify-center rounded-full bg-black/55 text-white opacity-0 shadow-xs backdrop-blur-xs transition-opacity duration-150 group-hover/img:opacity-100 group-focus-visible/img:opacity-100">
+                          <ZoomIn className="size-3.5" />
+                        </span>
+                      </button>
                     ) : (
                       <div
-                        className={`flex size-10 items-center justify-center rounded-xl ${ACCENT_BOX[item.accent]}`}
+                        className={`flex size-full items-center justify-center ${ACCENT_BOX[item.accent]} ring-0`}
                       >
-                        <Package className="size-5" />
+                        <Package className="size-10 opacity-75" />
                       </div>
                     )}
+                  </div>
 
-                    <div className="space-y-0.5">
-                      <p className="line-clamp-2 text-sm font-semibold text-foreground group-hover:text-blue-600">
+                  {/* Product Details */}
+                  <div className="flex flex-1 flex-col justify-between p-3">
+                    <div className="space-y-1">
+                      <p className="line-clamp-2 text-sm leading-snug font-semibold text-foreground group-hover:text-blue-600">
                         {item.name}
                       </p>
                       <div className="flex flex-wrap items-center gap-1">
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="truncate text-[11px] text-muted-foreground">
                           {item.category}
                         </p>
                         {sortedUnits.length > 1 && (
@@ -1435,130 +1466,130 @@ export function SaleView() {
                         )}
                       </div>
                     </div>
-                  </div>
 
-                  <div className="mt-3 space-y-2 border-t pt-2.5">
-                    <div className="flex items-end justify-between gap-2">
-                      <div className="tabular-nums">
-                        <p className="text-sm font-bold text-blue-600">
-                          {isKhr
-                            ? formatKhr(item.price, khrRate)
-                            : formatUsd(item.price)}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {isKhr
-                            ? formatUsd(item.price)
-                            : formatKhr(item.price, khrRate)}
-                        </p>
+                    <div className="mt-2.5 space-y-2 border-t pt-2">
+                      <div className="flex items-end justify-between gap-2">
+                        <div className="tabular-nums">
+                          <p className="text-sm font-bold text-blue-600">
+                            {isKhr
+                              ? formatKhr(item.price, khrRate)
+                              : formatUsd(item.price)}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {isKhr
+                              ? formatUsd(item.price)
+                              : formatKhr(item.price, khrRate)}
+                          </p>
+                        </div>
+
+                        {SALES_STOCK_ENABLED && (isOutOfStock ? (
+                          <Badge
+                            variant="secondary"
+                            className="h-5 rounded-full bg-rose-500/10 px-1.5 text-[10px] text-rose-700 dark:text-rose-300"
+                          >
+                            {t.sales.outOfStock}
+                          </Badge>
+                        ) : item.stock !== null ? (
+                          (() => {
+                            const stockBreakdown = formatStockBreakdown(
+                              item.stock,
+                              item.units,
+                              item.baseUnit
+                            )
+                            const isLowStock =
+                              item.stock <= (item.lowStockThreshold ?? 5)
+                            if (isLowStock) {
+                              return (
+                                <Badge
+                                  variant="secondary"
+                                  title={`${stockBreakdown.baseFormatted} · ${t.sales.lowStock}`}
+                                  className="h-5 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 tabular-nums dark:text-amber-300"
+                                >
+                                  {stockBreakdown.hasPackagingBreakdown
+                                    ? stockBreakdown.formatted
+                                    : `${item.stock} ${t.sales.lowStock}`}
+                                </Badge>
+                              )
+                            }
+                            if (stockBreakdown.hasPackagingBreakdown) {
+                              return (
+                                <div
+                                  className="text-right tabular-nums"
+                                  title={stockBreakdown.baseFormatted}
+                                >
+                                  <p className="text-[11px] font-medium text-muted-foreground">
+                                    {stockBreakdown.formatted}
+                                  </p>
+                                  <p className="text-[10px] text-muted-foreground/75">
+                                    {stockBreakdown.baseFormatted}
+                                  </p>
+                                </div>
+                              )
+                            }
+                            return (
+                              <span className="text-[11px] text-muted-foreground tabular-nums">
+                                {item.stock} {t.sales.inStock}
+                              </span>
+                            )
+                          })()
+                        ) : null)}
                       </div>
 
-                      {SALES_STOCK_ENABLED && (isOutOfStock ? (
-                        <Badge
-                          variant="secondary"
-                          className="h-5 rounded-full bg-rose-500/10 px-1.5 text-[10px] text-rose-700 dark:text-rose-300"
+                      {sortedUnits.length > 1 && !isOutOfStock && (
+                        <div
+                          className="flex flex-wrap gap-1 pt-0.5"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          {t.sales.outOfStock}
-                        </Badge>
-                      ) : item.stock !== null ? (
-                        (() => {
-                          const stockBreakdown = formatStockBreakdown(
-                            item.stock,
-                            item.units,
-                            item.baseUnit
-                          )
-                          const isLowStock =
-                            item.stock <= (item.lowStockThreshold ?? 5)
-                          if (isLowStock) {
+                          {sortedUnits.map((unit) => {
+                            const unitKey = makeLineKey(item.id, unit.id)
+                            const unitInCart = cartLineQtyMap.get(unitKey) ?? 0
+                            const canAffordStock =
+                              !SALES_STOCK_ENABLED ||
+                              item.stock === null ||
+                              inCartBaseQty + unit.conversionFactor <= item.stock
                             return (
-                              <Badge
-                                variant="secondary"
-                                title={`${stockBreakdown.baseFormatted} · ${t.sales.lowStock}`}
-                                className="h-5 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-medium text-amber-700 tabular-nums dark:text-amber-300"
+                              <button
+                                key={unit.id}
+                                type="button"
+                                disabled={!canAffordStock}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleAddToCart(item, unit)
+                                }}
+                                title={`Add 1 ${unit.unitName}${
+                                  unit.conversionFactor > 1
+                                    ? ` (×${unit.conversionFactor})`
+                                    : ""
+                                } — ${formatPrice(unit.sellingPrice)}`}
+                                className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium tabular-nums transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                                  unitInCart > 0
+                                    ? "border-blue-600/50 bg-blue-600/10 text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
+                                    : "bg-muted/50 text-foreground hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-600"
+                                }`}
                               >
-                                {stockBreakdown.hasPackagingBreakdown
-                                  ? stockBreakdown.formatted
-                                  : `${item.stock} ${t.sales.lowStock}`}
-                              </Badge>
+                                <Plus className="size-2.5 shrink-0" />
+                                <span className="max-w-[70px] truncate">
+                                  {unit.unitName}
+                                </span>
+                                {unit.conversionFactor > 1 && (
+                                  <span className="text-[9px] text-muted-foreground">
+                                    ×{unit.conversionFactor}
+                                  </span>
+                                )}
+                                <span className="font-semibold text-blue-600 dark:text-blue-400">
+                                  {formatPrice(unit.sellingPrice)}
+                                </span>
+                                {unitInCart > 0 && (
+                                  <span className="rounded bg-blue-600 px-1 text-[9px] font-bold text-white">
+                                    {unitInCart}
+                                  </span>
+                                )}
+                              </button>
                             )
-                          }
-                          if (stockBreakdown.hasPackagingBreakdown) {
-                            return (
-                              <div
-                                className="text-right tabular-nums"
-                                title={stockBreakdown.baseFormatted}
-                              >
-                                <p className="text-[11px] font-medium text-muted-foreground">
-                                  {stockBreakdown.formatted}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground/75">
-                                  {stockBreakdown.baseFormatted}
-                                </p>
-                              </div>
-                            )
-                          }
-                          return (
-                            <span className="text-[11px] text-muted-foreground tabular-nums">
-                              {item.stock} {t.sales.inStock}
-                            </span>
-                          )
-                        })()
-                      ) : null)}
+                          })}
+                        </div>
+                      )}
                     </div>
-
-                    {sortedUnits.length > 1 && !isOutOfStock && (
-                      <div
-                        className="flex flex-wrap gap-1 pt-0.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {sortedUnits.map((unit) => {
-                          const unitKey = makeLineKey(item.id, unit.id)
-                          const unitInCart = cartLineQtyMap.get(unitKey) ?? 0
-                          const canAffordStock =
-                            !SALES_STOCK_ENABLED ||
-                            item.stock === null ||
-                            inCartBaseQty + unit.conversionFactor <= item.stock
-                          return (
-                            <button
-                              key={unit.id}
-                              type="button"
-                              disabled={!canAffordStock}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleAddToCart(item, unit)
-                              }}
-                              title={`Add 1 ${unit.unitName}${
-                                unit.conversionFactor > 1
-                                  ? ` (×${unit.conversionFactor})`
-                                  : ""
-                              } — ${formatPrice(unit.sellingPrice)}`}
-                              className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium tabular-nums transition-colors disabled:pointer-events-none disabled:opacity-40 ${
-                                unitInCart > 0
-                                  ? "border-blue-600/50 bg-blue-600/10 text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
-                                  : "bg-muted/50 text-foreground hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-600"
-                              }`}
-                            >
-                              <Plus className="size-2.5 shrink-0" />
-                              <span className="max-w-[70px] truncate">
-                                {unit.unitName}
-                              </span>
-                              {unit.conversionFactor > 1 && (
-                                <span className="text-[9px] text-muted-foreground">
-                                  ×{unit.conversionFactor}
-                                </span>
-                              )}
-                              <span className="font-semibold text-blue-600 dark:text-blue-400">
-                                {formatPrice(unit.sellingPrice)}
-                              </span>
-                              {unitInCart > 0 && (
-                                <span className="rounded bg-blue-600 px-1 text-[9px] font-bold text-white">
-                                  {unitInCart}
-                                </span>
-                              )}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
                   </div>
                 </div>
               )
@@ -1568,86 +1599,90 @@ export function SaleView() {
 
         {/* Catalog Pagination */}
         {catalogTotal > 0 && (
-          <div className="flex flex-col items-center justify-between gap-2.5 rounded-xl border bg-card px-4 py-2.5 shadow-2xs sm:flex-row">
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {rangeStart}–{rangeEnd} / {catalogTotal.toLocaleString()}{" "}
-              {t.sales.itemsCount}
-            </span>
+          <div className="sticky bottom-0 z-10 -mx-1 mt-auto -mb-4 bg-background/85 px-1 pt-2 pb-4 backdrop-blur-md lg:-mb-6 lg:pb-6">
+            <div className="flex flex-col items-center justify-between gap-2.5 rounded-xl border bg-card px-4 py-2.5 shadow-2xs sm:flex-row">
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {rangeStart}–{rangeEnd} / {catalogTotal.toLocaleString()}{" "}
+                {t.sales.itemsCount}
+              </span>
 
-            {totalPages > 1 && (
-              <div className="flex items-center overflow-hidden rounded-lg border bg-background">
-                <button
-                  type="button"
-                  disabled={safePage <= 1 || isCatalogLoading}
-                  onClick={() => setCurrentPage(1)}
-                  className="flex h-8 min-w-8 items-center justify-center border-r px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                  aria-label="First page"
-                >
-                  <ChevronsLeft className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={safePage <= 1 || isCatalogLoading}
-                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                  className="flex h-8 min-w-8 items-center justify-center border-r px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="size-3.5" />
-                </button>
+              {totalPages > 1 && (
+                <div className="flex items-center overflow-hidden rounded-lg border bg-background">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1 || isCatalogLoading}
+                    onClick={() => setCurrentPage(1)}
+                    className="flex h-8 min-w-8 items-center justify-center border-r px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    aria-label="First page"
+                  >
+                    <ChevronsLeft className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage <= 1 || isCatalogLoading}
+                    onClick={() =>
+                      setCurrentPage((prev) => Math.max(1, prev - 1))
+                    }
+                    className="flex h-8 min-w-8 items-center justify-center border-r px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </button>
 
-                {visiblePages.map((token) =>
-                  typeof token === "number" ? (
-                    <button
-                      key={token}
-                      type="button"
-                      disabled={isCatalogLoading}
-                      onClick={() => setCurrentPage(token)}
-                      className={`flex h-8 min-w-8 items-center justify-center px-2.5 text-xs font-medium tabular-nums transition-colors ${safePage === token
-                        ? "bg-blue-600 text-white"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                        }`}
-                    >
-                      {token}
-                    </button>
-                  ) : (
-                    <span
-                      key={token}
-                      className="flex h-8 min-w-7 items-center justify-center text-xs text-muted-foreground select-none"
-                    >
-                      …
-                    </span>
-                  )
-                )}
+                  {visiblePages.map((token) =>
+                    typeof token === "number" ? (
+                      <button
+                        key={token}
+                        type="button"
+                        disabled={isCatalogLoading}
+                        onClick={() => setCurrentPage(token)}
+                        className={`flex h-8 min-w-8 items-center justify-center px-2.5 text-xs font-medium tabular-nums transition-colors ${safePage === token
+                          ? "bg-blue-600 text-white"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          }`}
+                      >
+                        {token}
+                      </button>
+                    ) : (
+                      <span
+                        key={token}
+                        className="flex h-8 min-w-7 items-center justify-center text-xs text-muted-foreground select-none"
+                      >
+                        …
+                      </span>
+                    )
+                  )}
 
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages || isCatalogLoading}
-                  onClick={() =>
-                    setCurrentPage((prev) => Math.min(totalPages, prev + 1))
-                  }
-                  className="flex h-8 min-w-8 items-center justify-center border-l px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages || isCatalogLoading}
-                  onClick={() => setCurrentPage(totalPages)}
-                  className="flex h-8 min-w-8 items-center justify-center border-l px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                  aria-label="Last page"
-                >
-                  <ChevronsRight className="size-3.5" />
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages || isCatalogLoading}
+                    onClick={() =>
+                      setCurrentPage((prev) => Math.min(totalPages, prev + 1))
+                    }
+                    className="flex h-8 min-w-8 items-center justify-center border-l px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    aria-label="Next page"
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages || isCatalogLoading}
+                    onClick={() => setCurrentPage(totalPages)}
+                    className="flex h-8 min-w-8 items-center justify-center border-l px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                    aria-label="Last page"
+                  >
+                    <ChevronsRight className="size-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
 
       {/* Right: Cart & Checkout Panel */}
-      <Card className="sticky top-18 gap-0 overflow-hidden py-0 shadow-xs">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 border-b px-4 py-3.5">
+      <Card className="gap-0 overflow-hidden py-0 shadow-xs xl:sticky xl:top-20 xl:h-[calc(100svh-6.5rem)]">
+        <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 border-b px-4 py-3.5">
           <div className="flex items-center gap-2">
             <div className="flex size-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600">
               <ShoppingCart className="size-4" />
@@ -1695,7 +1730,7 @@ export function SaleView() {
         </CardHeader>
 
         {/* Customer Selector */}
-        <div className="border-b bg-muted/25 px-4 py-3">
+        <div className="shrink-0 border-b bg-muted/25 px-4 py-3">
           <div className="flex items-center gap-2">
             <User className="size-4 shrink-0 text-muted-foreground" />
             <Select
@@ -1747,9 +1782,9 @@ export function SaleView() {
         </div>
 
         {/* Cart Lines */}
-        <ScrollArea className="h-[260px]">
+        <ScrollArea className="h-[260px] min-h-0 flex-1 overflow-hidden xl:h-auto">
           {cart.length === 0 ? (
-            <div className="flex h-[250px] flex-col items-center justify-center gap-2 px-6 text-center">
+            <div className="flex h-full min-h-[250px] flex-col items-center justify-center gap-2 px-6 text-center">
               <div className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                 <ShoppingCart className="size-5" />
               </div>
@@ -1765,6 +1800,7 @@ export function SaleView() {
               {cart.map((line) => {
                 const availableUnits = line.item.units ?? []
                 const hasMultipleUnits = availableUnits.length > 1
+                const lineImageUrl = resolveImageUrl(line.item.imageUrl)
                 const linePricing = computeCartLinePricing(line)
                 const hasLineDiscount = linePricing.discountAmount > 0
                 const lineDiscType: LineDiscountType =
@@ -1785,6 +1821,33 @@ export function SaleView() {
                     className="flex flex-col gap-2 py-3"
                   >
                     <div className="flex items-center justify-between gap-2">
+                      {lineImageUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItem(line.item)}
+                          aria-label={`Preview ${line.item.name}`}
+                          title={line.item.name}
+                          className="group/thumb relative size-10 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border bg-muted/30 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={lineImageUrl}
+                            alt={line.item.name}
+                            loading="lazy"
+                            className="size-full object-cover transition-transform duration-150 group-hover/thumb:scale-105"
+                          />
+                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity duration-150 group-hover/thumb:opacity-100">
+                            <ZoomIn className="size-3.5" />
+                          </span>
+                        </button>
+                      ) : (
+                        <div
+                          className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${ACCENT_BOX[line.item.accent]}`}
+                        >
+                          <Package className="size-4 opacity-80" />
+                        </div>
+                      )}
+
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-foreground">
                           {line.item.name}
@@ -1873,7 +1936,7 @@ export function SaleView() {
                         <button
                           type="button"
                           onClick={() => handleRemoveLine(line.lineKey)}
-                          className="rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          className="rounded-md p-1 text-red-500 transition-colors hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300"
                           aria-label={`Remove ${line.item.name}`}
                         >
                           <Trash2 className="size-3.5" />
@@ -2173,7 +2236,7 @@ export function SaleView() {
         </ScrollArea>
 
         {/* Summary */}
-        <div className="space-y-3.5 border-t bg-muted/20 p-4">
+        <div className="mt-auto shrink-0 space-y-3.5 border-t bg-muted/20 p-4">
           <div className="flex items-baseline justify-between">
             <span className="text-sm font-semibold text-foreground">
               {t.sales.total}
@@ -2538,6 +2601,20 @@ export function SaleView() {
         onOpenChange={setCreateCustomerOpen}
         editingCustomer={null}
         onSubmit={handleQuickCreateCustomer}
+      />
+
+      <SaleImagePreviewDialog
+        item={previewItem}
+        open={previewOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPreviewItem(null)
+        }}
+        currency={currency}
+        inCartQty={previewItem ? (cartQtyMap.get(previewItem.id) ?? 0) : 0}
+        isOutOfStock={
+          previewItem ? SALES_STOCK_ENABLED && previewItem.stock === 0 : false
+        }
+        onAddToCart={(item) => handleAddToCart(item)}
       />
     </div>
   )
