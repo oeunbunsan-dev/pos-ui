@@ -437,6 +437,11 @@ export function SaleView() {
   }, [])
 
   const searchInputRef = React.useRef<HTMLInputElement | null>(null)
+  const categoryScrollRef = React.useRef<HTMLDivElement | null>(null)
+  const [canScrollCategoriesLeft, setCanScrollCategoriesLeft] =
+    React.useState(false)
+  const [canScrollCategoriesRight, setCanScrollCategoriesRight] =
+    React.useState(false)
   const scanAutoSubmitTimerRef = React.useRef<ReturnType<
     typeof setTimeout
   > | null>(null)
@@ -618,6 +623,36 @@ export function SaleView() {
       ),
     [apiCategories, catalog]
   )
+
+  const updateCategoryScrollState = React.useCallback(() => {
+    const el = categoryScrollRef.current
+    if (!el) return
+    const { scrollLeft, scrollWidth, clientWidth } = el
+    setCanScrollCategoriesLeft(scrollLeft > 2)
+    setCanScrollCategoriesRight(scrollLeft + clientWidth < scrollWidth - 2)
+  }, [])
+
+  React.useEffect(() => {
+    const el = categoryScrollRef.current
+    if (!el) return
+    const frame = requestAnimationFrame(updateCategoryScrollState)
+    const observer = new ResizeObserver(updateCategoryScrollState)
+    observer.observe(el)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [categories, updateCategoryScrollState])
+
+  const handleScrollCategories = (direction: "left" | "right") => {
+    const el = categoryScrollRef.current
+    if (!el) return
+    const delta = Math.max(200, Math.round(el.clientWidth * 0.6))
+    el.scrollBy({
+      left: direction === "left" ? -delta : delta,
+      behavior: "smooth",
+    })
+  }
 
   const safePage = Math.min(currentPage, totalPages)
   const visiblePages = React.useMemo(
@@ -1596,36 +1631,78 @@ export function SaleView() {
               <Barcode className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground/60" />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory("all")
-                  setCurrentPage(1)
-                }}
-                className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === "all"
-                  ? "bg-blue-600 text-white shadow-2xs"
-                  : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-              >
-                {t.sales.allCategories}
-              </button>
-              {categories.map((category) => (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory(category)
-                    setCurrentPage(1)
-                  }}
-                  className={`h-7 rounded-full px-3 text-xs font-medium transition-colors ${selectedCategory === category
-                    ? "bg-blue-600 text-white shadow-2xs"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    }`}
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                {canScrollCategoriesLeft && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-card via-card/90 to-transparent"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleScrollCategories("left")}
+                      aria-label="Scroll categories left"
+                      className="absolute top-1/2 left-0 z-20 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border bg-card/95 text-foreground shadow-xs transition-colors hover:bg-muted"
+                    >
+                      <ChevronLeft className="size-4" />
+                    </button>
+                  </>
+                )}
+
+                <div
+                  ref={categoryScrollRef}
+                  onScroll={updateCategoryScrollState}
+                  className="flex items-center gap-1.5 overflow-x-auto py-0.5 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
-                  {category}
-                </button>
-              ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory("all")
+                      setCurrentPage(1)
+                    }}
+                    className={`h-7 shrink-0 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors ${selectedCategory === "all"
+                      ? "bg-blue-600 text-white shadow-2xs"
+                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
+                  >
+                    {t.sales.allCategories}
+                  </button>
+                  {categories.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(category)
+                        setCurrentPage(1)
+                      }}
+                      className={`h-7 shrink-0 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors ${selectedCategory === category
+                        ? "bg-blue-600 text-white shadow-2xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        }`}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+
+                {canScrollCategoriesRight && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-card via-card/90 to-transparent"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleScrollCategories("right")}
+                      aria-label="Scroll categories right"
+                      className="absolute top-1/2 right-0 z-20 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border bg-card/95 text-foreground shadow-xs transition-colors hover:bg-muted"
+                    >
+                      <ChevronRight className="size-4" />
+                    </button>
+                  </>
+                )}
+              </div>
 
               {SALES_STOCK_ENABLED && (
                 <button
@@ -1635,7 +1712,7 @@ export function SaleView() {
                     setCurrentPage(1)
                   }}
                   aria-pressed={inStockOnly}
-                  className={`ml-auto h-7 rounded-full border px-3 text-xs font-medium transition-colors ${inStockOnly
+                  className={`h-7 shrink-0 rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-colors ${inStockOnly
                     ? "border-emerald-600/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                     : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
                     }`}

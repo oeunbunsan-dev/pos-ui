@@ -140,6 +140,64 @@ export function ItemFormDialog({
   const [sellingPrice, setSellingPrice] = React.useState(
     editingItem ? String(editingItem.sellingPrice) : "0"
   )
+  const [priceCurrency, setPriceCurrency] = React.useState<"usd" | "khr">("usd")
+  const isKhrPricing = priceCurrency === "khr"
+  const safeKhrRate = khrRate > 0 ? khrRate : 4100
+
+  const formatInputAmount = React.useCallback(
+    (amount: number, currency: "usd" | "khr") => {
+      if (!Number.isFinite(amount) || amount <= 0) return "0"
+      return currency === "khr"
+        ? String(Math.round(amount))
+        : amount.toFixed(2)
+    },
+    []
+  )
+
+  const toUsdNumber = React.useCallback(
+    (raw: string, currency: "usd" | "khr" = priceCurrency) => {
+      const parsed = Number.parseFloat(raw)
+      if (Number.isNaN(parsed) || parsed <= 0) return 0
+      return currency === "khr"
+        ? Number((parsed / safeKhrRate).toFixed(2))
+        : Number(parsed.toFixed(2))
+    },
+    [priceCurrency, safeKhrRate]
+  )
+
+  const formatConvertedHint = React.useCallback(
+    (raw: string) => {
+      const parsed = Number.parseFloat(raw)
+      if (Number.isNaN(parsed) || parsed <= 0) return null
+      if (isKhrPricing) {
+        return `≈ $${(parsed / safeKhrRate).toFixed(2)}`
+      }
+      return `≈ ${Math.round(parsed * safeKhrRate).toLocaleString("en-US")} ៛`
+    },
+    [isKhrPricing, safeKhrRate]
+  )
+
+  const handlePriceCurrencyChange = (nextCurrency: "usd" | "khr") => {
+    if (nextCurrency === priceCurrency) return
+    const convertStr = (raw: string) => {
+      const parsed = Number.parseFloat(raw)
+      if (Number.isNaN(parsed) || parsed <= 0) return raw === "" ? "" : "0"
+      const converted =
+        nextCurrency === "khr" ? parsed * safeKhrRate : parsed / safeKhrRate
+      return formatInputAmount(converted, nextCurrency)
+    }
+
+    setCostPrice((prev) => convertStr(prev))
+    setSellingPrice((prev) => convertStr(prev))
+    setExtraUnits((prev) =>
+      prev.map((u) => ({
+        ...u,
+        costPrice: convertStr(u.costPrice),
+        sellingPrice: convertStr(u.sellingPrice),
+      }))
+    )
+    setPriceCurrency(nextCurrency)
+  }
   const [trackStock, setTrackStock] = React.useState(
     editingItem ? editingItem.quantity !== null : true
   )
@@ -238,7 +296,7 @@ export function ItemFormDialog({
     const c = Number.parseFloat(costPrice)
     if (Number.isNaN(c) || c <= 0) return
     const nextBaseSell = c * (1 + marginPercent / 100)
-    setSellingPrice(nextBaseSell.toFixed(2))
+    setSellingPrice(formatInputAmount(nextBaseSell, priceCurrency))
     setExtraUnits((prev) =>
       prev.map((u) => {
         const factor = Math.max(2, Number.parseInt(u.conversionFactor, 10) || 1)
@@ -247,7 +305,10 @@ export function ItemFormDialog({
           !Number.isNaN(unitCost) && unitCost > 0 ? unitCost : c * factor
         return {
           ...u,
-          sellingPrice: (effectiveCost * (1 + marginPercent / 100)).toFixed(2),
+          sellingPrice: formatInputAmount(
+            effectiveCost * (1 + marginPercent / 100),
+            priceCurrency
+          ),
         }
       })
     )
@@ -377,8 +438,8 @@ export function ItemFormDialog({
         unitName: defaultName,
         conversionFactor: String(defaultFactor),
         barcode: "",
-        costPrice: (parsedBaseCost * defaultFactor).toFixed(2),
-        sellingPrice: (parsedBaseSell * defaultFactor).toFixed(2),
+        costPrice: formatInputAmount(parsedBaseCost * defaultFactor, priceCurrency),
+        sellingPrice: formatInputAmount(parsedBaseSell * defaultFactor, priceCurrency),
         isDefaultSale: false,
         isDefaultReceive: prev.length === 0,
       },
@@ -480,8 +541,14 @@ export function ItemFormDialog({
         unitName: u.unitName,
         conversionFactor: String(u.conversionFactor),
         barcode: "",
-        costPrice: (parsedBaseCost * u.conversionFactor).toFixed(2),
-        sellingPrice: (parsedBaseSell * u.conversionFactor).toFixed(2),
+        costPrice: formatInputAmount(
+          parsedBaseCost * u.conversionFactor,
+          priceCurrency
+        ),
+        sellingPrice: formatInputAmount(
+          parsedBaseSell * u.conversionFactor,
+          priceCurrency
+        ),
         isDefaultSale: Boolean(u.isDefaultSale),
         isDefaultReceive: Boolean(u.isDefaultReceive),
       }))
@@ -496,10 +563,10 @@ export function ItemFormDialog({
     const unitCost = Number.parseFloat(unit.costPrice)
     const unitSell = Number.parseFloat(unit.sellingPrice)
     if (!Number.isNaN(unitCost) && unitCost > 0) {
-      setCostPrice((unitCost / factor).toFixed(2))
+      setCostPrice(formatInputAmount(unitCost / factor, priceCurrency))
     }
     if (!Number.isNaN(unitSell) && unitSell > 0) {
-      setSellingPrice((unitSell / factor).toFixed(2))
+      setSellingPrice(formatInputAmount(unitSell / factor, priceCurrency))
     }
   }
 
@@ -534,14 +601,12 @@ export function ItemFormDialog({
     e.preventDefault()
     if (!name.trim() || isSubmitting) return
 
-    const parsedCost = Number.parseFloat(costPrice)
-    const parsedSelling = Number.parseFloat(sellingPrice)
     const parsedQty = trackStock ? computedTotalBaseQty : null
     const parsedThreshold = Number.parseInt(lowStockThreshold, 10)
     const normalizedBaseUnit = baseUnit.trim() || "pcs"
     const existingBaseUnit = editingItem?.units?.find((u) => u.isBaseUnit)
-    const safeCost = Number.isNaN(parsedCost) ? 0 : parsedCost
-    const safeSelling = Number.isNaN(parsedSelling) ? 0 : parsedSelling
+    const safeCost = toUsdNumber(costPrice)
+    const safeSelling = toUsdNumber(sellingPrice)
 
     const unitsPayload: ItemUnitInput[] = [
       {
@@ -562,17 +627,19 @@ export function ItemFormDialog({
             2,
             Number.parseInt(u.conversionFactor, 10) || 1
           )
-          const unitCost = Number.parseFloat(u.costPrice)
-          const unitSell = Number.parseFloat(u.sellingPrice)
+          const hasUnitCost = u.costPrice.trim() !== ""
+          const hasUnitSell = u.sellingPrice.trim() !== ""
           return {
             ...(u.id ? { id: u.id } : {}),
             unitName: u.unitName.trim(),
             conversionFactor: factor,
             barcode: u.barcode.trim() || null,
-            costPrice: Number.isNaN(unitCost) ? safeCost * factor : unitCost,
-            sellingPrice: Number.isNaN(unitSell)
-              ? safeSelling * factor
-              : unitSell,
+            costPrice: hasUnitCost
+              ? toUsdNumber(u.costPrice)
+              : Number((safeCost * factor).toFixed(2)),
+            sellingPrice: hasUnitSell
+              ? toUsdNumber(u.sellingPrice)
+              : Number((safeSelling * factor).toFixed(2)),
             isBaseUnit: false,
             isDefaultSale: u.isDefaultSale,
             isDefaultReceive: u.isDefaultReceive,
@@ -677,7 +744,7 @@ export function ItemFormDialog({
               <BarcodeSticker
                 code={upc}
                 itemName={name}
-                price={sellingPrice}
+                price={toUsdNumber(sellingPrice).toFixed(2)}
                 khrRate={khrRate}
                 printLabel={t.items.printSticker}
               />
@@ -777,40 +844,96 @@ export function ItemFormDialog({
             ))}
           </datalist>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="grid gap-2">
-              <Label htmlFor="item-base-unit">{t.items.baseUnit}</Label>
-              <Input
-                id="item-base-unit"
-                list="item-form-master-units"
-                placeholder={t.items.baseUnitPlaceholder}
-                value={baseUnit}
-                onChange={(e) => setBaseUnit(e.target.value)}
-              />
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                {t.sales.currency} (1$ = {safeKhrRate.toLocaleString("en-US")} ៛)
+              </span>
+              <div
+                role="group"
+                aria-label={t.sales.currency}
+                className="inline-flex shrink-0 items-center rounded-lg border bg-muted/60 p-0.5"
+              >
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => handlePriceCurrencyChange("usd")}
+                  aria-pressed={!isKhrPricing}
+                  className={`h-6 rounded-md px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    !isKhrPricing
+                      ? "bg-blue-600 text-white shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  $ USD
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => handlePriceCurrencyChange("khr")}
+                  aria-pressed={isKhrPricing}
+                  className={`h-6 rounded-md px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    isKhrPricing
+                      ? "bg-blue-600 text-white shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  ៛ KHR
+                </button>
+              </div>
             </div>
 
-            <div className="grid gap-2">
-              <Label htmlFor="item-cost">{t.items.costPrice} ($)</Label>
-              <Input
-                id="item-cost"
-                type="number"
-                step="0.01"
-                value={costPrice}
-                onChange={(e) => setCostPrice(e.target.value)}
-                className="tabular-nums"
-              />
-            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid gap-2">
+                <Label htmlFor="item-base-unit">{t.items.baseUnit}</Label>
+                <Input
+                  id="item-base-unit"
+                  list="item-form-master-units"
+                  placeholder={t.items.baseUnitPlaceholder}
+                  value={baseUnit}
+                  onChange={(e) => setBaseUnit(e.target.value)}
+                />
+              </div>
 
-            <div className="grid gap-2">
-              <Label htmlFor="item-selling">{t.items.sellingPrice} ($)</Label>
-              <Input
-                id="item-selling"
-                type="number"
-                step="0.01"
-                value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
-                className="tabular-nums"
-              />
+              <div className="grid gap-1.5">
+                <Label htmlFor="item-cost">
+                  {t.items.costPrice} ({isKhrPricing ? "៛" : "$"})
+                </Label>
+                <Input
+                  id="item-cost"
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={costPrice}
+                  onChange={(e) => setCostPrice(e.target.value)}
+                  className="tabular-nums"
+                />
+                {formatConvertedHint(costPrice) && (
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {formatConvertedHint(costPrice)}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid gap-1.5">
+                <Label htmlFor="item-selling">
+                  {t.items.sellingPrice} ({isKhrPricing ? "៛" : "$"})
+                </Label>
+                <Input
+                  id="item-selling"
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={sellingPrice}
+                  onChange={(e) => setSellingPrice(e.target.value)}
+                  className="tabular-nums"
+                />
+                {formatConvertedHint(sellingPrice) && (
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {formatConvertedHint(sellingPrice)}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -844,9 +967,11 @@ export function ItemFormDialog({
                 }`}
               >
                 {t.items.profitLabel}:{" "}
-                {baseProfitInfo.profit >= 0 ? "+" : "-"}$
-                {Math.abs(baseProfitInfo.profit).toFixed(2)} (
-                {baseProfitInfo.marginPct >= 0 ? "+" : ""}
+                {baseProfitInfo.profit >= 0 ? "+" : "-"}
+                {isKhrPricing
+                  ? `${Math.round(Math.abs(baseProfitInfo.profit)).toLocaleString("en-US")} ៛`
+                  : `$${Math.abs(baseProfitInfo.profit).toFixed(2)}`}{" "}
+                ({baseProfitInfo.marginPct >= 0 ? "+" : ""}
                 {baseProfitInfo.marginPct.toFixed(0)}%)
               </span>
             </div>
@@ -1095,11 +1220,11 @@ export function ItemFormDialog({
 
                         <div className="grid gap-1">
                           <Label className="text-[11px] text-muted-foreground">
-                            {t.items.costPrice} ($)
+                            {t.items.costPrice} ({isKhrPricing ? "៛" : "$"})
                           </Label>
                           <Input
                             type="number"
-                            step="0.01"
+                            step="any"
                             min={0}
                             value={unit.costPrice}
                             onChange={(e) =>
@@ -1113,11 +1238,11 @@ export function ItemFormDialog({
 
                         <div className="grid gap-1">
                           <Label className="text-[11px] text-muted-foreground">
-                            {t.items.sellingPrice} ($)
+                            {t.items.sellingPrice} ({isKhrPricing ? "៛" : "$"})
                           </Label>
                           <Input
                             type="number"
-                            step="0.01"
+                            step="any"
                             min={0}
                             value={unit.sellingPrice}
                             onChange={(e) =>
@@ -1134,10 +1259,18 @@ export function ItemFormDialog({
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-[11px]">
                           <span className="text-muted-foreground tabular-nums">
                             {hasValidUnitCost &&
-                              `${t.items.costPrice}: $${(parsedUnitCost / factorNum).toFixed(2)}`}
+                              `${t.items.costPrice}: ${
+                                isKhrPricing
+                                  ? `${Math.round(parsedUnitCost / factorNum).toLocaleString("en-US")} ៛`
+                                  : `$${(parsedUnitCost / factorNum).toFixed(2)}`
+                              }`}
                             {hasValidUnitCost && hasValidUnitSell && " · "}
                             {hasValidUnitSell &&
-                              `${t.items.sellingPrice}: $${(parsedUnitSell / factorNum).toFixed(2)}`}
+                              `${t.items.sellingPrice}: ${
+                                isKhrPricing
+                                  ? `${Math.round(parsedUnitSell / factorNum).toLocaleString("en-US")} ៛`
+                                  : `$${(parsedUnitSell / factorNum).toFixed(2)}`
+                              }`}
                             {" "}
                             ({t.items.perBaseUnit} {baseLabel})
                           </span>
