@@ -3,7 +3,9 @@
 import * as React from "react"
 
 import {
+  DEFAULT_INVOICE_CONFIG,
   settingsService,
+  type InvoiceConfig,
   type SyncExchangeRateResponse,
 } from "@/src/shared/apis/services/settings.service"
 import {
@@ -58,6 +60,7 @@ export interface StoreSettingsState {
   khrRate: number
   khrRateSource: string
   khrRateUpdatedAt: string | null
+  invoiceConfig: InvoiceConfig
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettingsState = {
@@ -76,6 +79,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettingsState = {
   khrRate: KHR_RATE_BOUNDS.defaultRate,
   khrRateSource: "manual",
   khrRateUpdatedAt: null,
+  invoiceConfig: DEFAULT_INVOICE_CONFIG,
 }
 
 const DEFAULT_SNAPSHOT = JSON.stringify(DEFAULT_STORE_SETTINGS)
@@ -97,6 +101,7 @@ interface AppSettingsContextValue extends StoreSettingsState {
   setKhrRate: (rate: number) => void
   saveKhrRate: (rate: number) => Promise<number>
   syncExchangeRate: () => Promise<SyncExchangeRateResponse>
+  saveInvoiceConfig: (config: Partial<InvoiceConfig>) => Promise<InvoiceConfig>
   resetSettings: () => void
 }
 
@@ -153,6 +158,27 @@ function isLightHexColor(hex: string): boolean {
   const b = Number.parseInt(hex.slice(5, 7), 16)
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
   return luminance > 0.62
+}
+
+function mergeInvoiceConfig(raw?: Partial<InvoiceConfig> | null): InvoiceConfig {
+  const merged = { ...DEFAULT_INVOICE_CONFIG, ...(raw ?? {}) }
+  return {
+    ...merged,
+    rowsPerPage: clampNumber(
+      merged.rowsPerPage,
+      DEFAULT_INVOICE_CONFIG.rowsPerPage,
+      6,
+      25
+    ),
+    showBankInfo:
+      typeof merged.showBankInfo === "boolean"
+        ? merged.showBankInfo
+        : DEFAULT_INVOICE_CONFIG.showBankInfo,
+    showExchangeRate:
+      typeof merged.showExchangeRate === "boolean"
+        ? merged.showExchangeRate
+        : DEFAULT_INVOICE_CONFIG.showExchangeRate,
+  }
 }
 
 function parseSettings(raw: string): StoreSettingsState {
@@ -234,6 +260,7 @@ function parseSettings(raw: string): StoreSettingsState {
       typeof parsed.khrRateUpdatedAt === "string"
         ? parsed.khrRateUpdatedAt
         : null
+    const invoiceConfig = mergeInvoiceConfig(parsed.invoiceConfig)
 
     return {
       locale,
@@ -251,6 +278,7 @@ function parseSettings(raw: string): StoreSettingsState {
       khrRate,
       khrRateSource,
       khrRateUpdatedAt,
+      invoiceConfig,
     }
   } catch {
     return DEFAULT_STORE_SETTINGS
@@ -484,13 +512,21 @@ export function AppSettingsProvider({
           KHR_RATE_BOUNDS.max
         )
         const current = parseSettings(getSnapshot())
+        const remoteInvoiceConfig = remote.invoiceConfig
+          ? mergeInvoiceConfig(remote.invoiceConfig)
+          : current.invoiceConfig
+        const invoiceChanged =
+          JSON.stringify(remoteInvoiceConfig) !==
+          JSON.stringify(current.invoiceConfig)
         if (
           remoteRate !== current.khrRate ||
+          invoiceChanged ||
           (remote.updatedAt && remote.updatedAt !== current.khrRateUpdatedAt)
         ) {
           writeSettings({
             ...current,
             khrRate: remoteRate,
+            invoiceConfig: remoteInvoiceConfig,
             khrRateUpdatedAt: remote.updatedAt ?? current.khrRateUpdatedAt,
           })
         }
@@ -575,6 +611,25 @@ export function AppSettingsProvider({
     return result
   }, [settings.khrRate])
 
+  const saveInvoiceConfig = React.useCallback(
+    async (config: Partial<InvoiceConfig>): Promise<InvoiceConfig> => {
+      const updated = await settingsService.updateSettings({
+        invoiceConfig: config,
+      })
+      const savedConfig = mergeInvoiceConfig(
+        updated.invoiceConfig ?? { ...settings.invoiceConfig, ...config }
+      )
+      const latest = parseSettings(getSnapshot())
+      writeSettings({
+        ...latest,
+        invoiceConfig: savedConfig,
+        khrRateUpdatedAt: updated.updatedAt ?? latest.khrRateUpdatedAt,
+      })
+      return savedConfig
+    },
+    [settings.invoiceConfig]
+  )
+
   const resetSettings = React.useCallback(() => {
     writeSettings(DEFAULT_STORE_SETTINGS)
   }, [])
@@ -598,6 +653,7 @@ export function AppSettingsProvider({
       setKhrRate,
       saveKhrRate,
       syncExchangeRate,
+      saveInvoiceConfig,
       resetSettings,
     }),
     [
@@ -617,6 +673,7 @@ export function AppSettingsProvider({
       setKhrRate,
       saveKhrRate,
       syncExchangeRate,
+      saveInvoiceConfig,
       resetSettings,
     ]
   )

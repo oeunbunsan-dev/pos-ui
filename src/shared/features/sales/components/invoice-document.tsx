@@ -3,6 +3,11 @@
 import * as React from "react"
 
 import {
+  DEFAULT_INVOICE_CONFIG,
+  type InvoiceConfig,
+} from "@/src/shared/apis/services/settings.service"
+import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
+import {
   computeCartLinePricing,
   toKhrAmount,
   type CartLine,
@@ -10,31 +15,8 @@ import {
   type SaleCurrency,
 } from "@/src/shared/features/sales/data/sale-data"
 
-export interface InvoiceHeaderConfig {
-  shopTitle: string
-  shopAddress: string
-  phoneLine1: string
-  phoneLine2: string
-  bankLabel: string
-  bankAccount: string
-  bankAccountName: string
-  qrImageUrl?: string
-  defaultSellerName: string
-  rowsPerPage: number
-}
-
-export const DEFAULT_INVOICE_CONFIG: InvoiceHeaderConfig = {
-  shopTitle: "មានលក់គ្រឿងបន្លាស់ម៉ូតូ និងប្រេងម៉ាស៊ីនគ្រប់ប្រភេទ",
-  shopAddress: "ក្នុងបុរីត្រពាំងថ្លឹង",
-  phoneLine1: "095 28 13 28 / 093 28 13 28",
-  phoneLine2: "015 28 13 28",
-  bankLabel: "ABA ($)",
-  bankAccount: "002 020 691",
-  bankAccountName: "Naychi NY",
-  qrImageUrl: "",
-  defaultSellerName: "NAICHY",
-  rowsPerPage: 14,
-}
+export type InvoiceHeaderConfig = InvoiceConfig
+export { DEFAULT_INVOICE_CONFIG }
 
 export interface InvoicePageSlice {
   pageNumber: number
@@ -295,6 +277,7 @@ export function InvoicePageSheet({
       : Math.max(0, totalWithDebt - sale.paid)
   const emptyRowCount = Math.max(0, cfg.rowsPerPage - page.lines.length)
   const qrSeed = `${cfg.bankLabel}|${cfg.bankAccount}|${cfg.bankAccountName}`
+  const resolvedQrUrl = resolveImageUrl(cfg.qrImageUrl) ?? undefined
 
   return (
     <div className="invoice-sheet w-full bg-white text-[#111111] shadow-xs ring-1 ring-neutral-200 px-5 pt-4 pb-6 select-text">
@@ -318,18 +301,22 @@ export function InvoicePageSheet({
         </div>
 
         <div className="text-center">
-          <div
-            className="text-[14px] leading-snug text-[#111111]"
-            style={{
-              fontFamily:
-                "var(--font-moul), 'Khmer OS Muol Light', var(--font-khmer-active), serif",
-            }}
-          >
-            វិក្កយបត្រ
-          </div>
-          <div className="text-[12px] font-bold tracking-[0.06em] text-[#111111]">
-            INVOICE
-          </div>
+          {cfg.invoiceTitleKh && (
+            <div
+              className="text-[14px] leading-snug text-[#111111]"
+              style={{
+                fontFamily:
+                  "var(--font-moul), 'Khmer OS Muol Light', var(--font-khmer-active), serif",
+              }}
+            >
+              {cfg.invoiceTitleKh}
+            </div>
+          )}
+          {cfg.invoiceTitleEn && (
+            <div className="text-[12px] font-bold tracking-[0.06em] text-[#111111]">
+              {cfg.invoiceTitleEn}
+            </div>
+          )}
         </div>
 
         <div className="pt-0.5 text-right font-semibold tabular-nums text-[#111111]">
@@ -485,34 +472,50 @@ export function InvoicePageSheet({
         </tbody>
 
         <tfoot>
-          {/* Row 1: ប្រាក់សរុប + Left Footer Cell spanning all 5 summary rows */}
+          {/* Row 1: ប្រាក់សរុប (Total Amount) + Left Footer Cell spanning all 3 summary rows */}
           <tr className="h-[25px]">
             <td
               colSpan={3}
-              rowSpan={5}
+              rowSpan={3}
               className="align-top pt-1.5 pr-2 pl-0.5 border-0"
             >
               <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[10.5px]">
                 <span className="italic">
                   Page : {page.pageNumber}/{page.totalPages}
                 </span>
-                <span className="font-semibold tabular-nums">
-                  អត្រាប្តូរប្រាក់ $1 = ៛ {khrRate.toLocaleString("en-US")}
-                </span>
+                {cfg.showExchangeRate && (
+                  <span className="font-semibold tabular-nums">
+                    អត្រាប្តូរប្រាក់ $1 = ៛ {khrRate.toLocaleString("en-US")}
+                  </span>
+                )}
               </div>
 
-              <div className="mt-2 flex items-center gap-3">
-                <InvoiceQrCode
-                  seedText={qrSeed}
-                  qrImageUrl={cfg.qrImageUrl}
-                />
-                <div className="space-y-1.5 text-[11px] font-bold leading-tight text-[#111111]">
-                  <div className="tabular-nums">
-                    {cfg.bankLabel} : {cfg.bankAccount}
+              {cfg.showBankInfo && (
+                <div className="mt-2 flex items-center gap-3">
+                  <InvoiceQrCode
+                    seedText={qrSeed}
+                    qrImageUrl={resolvedQrUrl}
+                  />
+                  <div className="space-y-1.5 text-[11px] font-bold leading-tight text-[#111111]">
+                    {(cfg.bankLabel || cfg.bankAccount) && (
+                      <div className="tabular-nums">
+                        {cfg.bankLabel}
+                        {cfg.bankLabel && cfg.bankAccount ? " : " : ""}
+                        {cfg.bankAccount}
+                      </div>
+                    )}
+                    {cfg.bankAccountName && (
+                      <div>Name : {cfg.bankAccountName}</div>
+                    )}
                   </div>
-                  <div>Name : {cfg.bankAccountName}</div>
                 </div>
-              </div>
+              )}
+
+              {cfg.footerNote && (
+                <div className="mt-2 whitespace-pre-line text-[10.5px] leading-snug text-[#333333]">
+                  {cfg.footerNote}
+                </div>
+              )}
             </td>
             <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
               ប្រាក់សរុប
@@ -531,40 +534,10 @@ export function InvoicePageSheet({
             </td>
           </tr>
 
-          {/* Row 2: ជំពាក់ចាស់ */}
+          {/* Row 2: ប្រាក់ទទួលបាន (Amount Received) */}
           <tr className="h-[25px]">
             <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
-              ជំពាក់ចាស់
-            </td>
-            <td
-              colSpan={2}
-              className="border border-[#111111] px-2 py-0.5 text-right font-medium tabular-nums text-[#b91c1c]"
-            >
-              {page.isLastPage && previousDebt > 0
-                ? formatAmount(previousDebt)
-                : ""}
-            </td>
-          </tr>
-
-          {/* Row 3: ជំពាក់សរុប */}
-          <tr className="h-[25px]">
-            <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
-              ជំពាក់សរុប
-            </td>
-            <td
-              colSpan={2}
-              className="border border-[#111111] px-2 py-0.5 text-right font-semibold tabular-nums text-[#b91c1c]"
-            >
-              {page.isLastPage && (previousDebt > 0 || remainingBalance > 0)
-                ? formatAmount(totalWithDebt)
-                : ""}
-            </td>
-          </tr>
-
-          {/* Row 4: ប្រាក់សង */}
-          <tr className="h-[25px]">
-            <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
-              ប្រាក់សង
+              ប្រាក់ទទួលបាន
             </td>
             <td
               colSpan={2}
@@ -574,10 +547,10 @@ export function InvoicePageSheet({
             </td>
           </tr>
 
-          {/* Row 5: ប្រាក់នៅខ្វះ */}
+          {/* Row 3: ប្រាក់ជំពាក់ (Amount Owed) */}
           <tr className="h-[25px]">
             <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
-              ប្រាក់នៅខ្វះ
+              ប្រាក់ជំពាក់
             </td>
             <td
               colSpan={2}
@@ -591,8 +564,8 @@ export function InvoicePageSheet({
 
       {/* Signature Row */}
       <div className="mt-5 grid grid-cols-2 text-center text-[11.5px] font-bold text-[#111111]">
-        <div>អ្នកលក់</div>
-        <div>អ្នកទទួល</div>
+        <div>{cfg.sellerSignatureLabel}</div>
+        <div>{cfg.receiverSignatureLabel}</div>
       </div>
     </div>
   )
@@ -634,8 +607,9 @@ export function printInvoiceDocument(
       ? Math.max(0, sale.remainingDebt)
       : Math.max(0, totalWithDebt - sale.paid)
   const qrSeed = `${cfg.bankLabel}|${cfg.bankAccount}|${cfg.bankAccountName}`
-  const qrHtml = cfg.qrImageUrl
-    ? `<img src="${escapeHtml(cfg.qrImageUrl)}" alt="QR" class="qr-img" />`
+  const resolvedQrUrl = resolveImageUrl(cfg.qrImageUrl)
+  const qrHtml = resolvedQrUrl
+    ? `<img src="${escapeHtml(resolvedQrUrl)}" alt="QR" class="qr-img" />`
     : buildQrSvgMarkup(qrSeed)
 
   const pagesHtml = pages
@@ -684,16 +658,6 @@ export function printInvoiceDocument(
         ? `<span class="price-red bold">${escapeHtml(formatAmount(sale.total))}</span>`
         : `<span class="continue-text">Continue...</span>`
 
-      const oldDebtCell =
-        page.isLastPage && previousDebt > 0
-          ? `<span class="price-red">${escapeHtml(formatAmount(previousDebt))}</span>`
-          : ""
-
-      const totalDebtCell =
-        page.isLastPage && (previousDebt > 0 || remainingBalance > 0)
-          ? `<span class="price-red bold">${escapeHtml(formatAmount(totalWithDebt))}</span>`
-          : ""
-
       const paidCell = page.isLastPage ? escapeHtml(formatAmount(sale.paid)) : ""
       const balanceCell = page.isLastPage
         ? `<span class="price-red bold">${escapeHtml(formatAmount(remainingBalance))}</span>`
@@ -705,8 +669,8 @@ export function printInvoiceDocument(
         <div class="subheader">
           <div class="shop-address">${escapeHtml(cfg.shopAddress)}</div>
           <div class="invoice-heading">
-            <div class="invoice-kh">វិក្កយបត្រ</div>
-            <div class="invoice-en">INVOICE</div>
+            ${cfg.invoiceTitleKh ? `<div class="invoice-kh">${escapeHtml(cfg.invoiceTitleKh)}</div>` : ""}
+            ${cfg.invoiceTitleEn ? `<div class="invoice-en">${escapeHtml(cfg.invoiceTitleEn)}</div>` : ""}
           </div>
           <div class="shop-phones">
             <div>${escapeHtml(cfg.phoneLine1)}</div>
@@ -752,44 +716,41 @@ export function printInvoiceDocument(
           </tbody>
           <tfoot>
             <tr class="summary-row">
-              <td colspan="3" rowspan="5" class="footer-left-cell">
+              <td colspan="3" rowspan="3" class="footer-left-cell">
                 <div class="meta-line">
                   <span class="page-num">Page : ${page.pageNumber}/${page.totalPages}</span>
-                  <span class="exchange-rate">អត្រាប្តូរប្រាក់ $1 = ៛ ${escapeHtml(khrRate.toLocaleString("en-US"))}</span>
+                  ${cfg.showExchangeRate ? `<span class="exchange-rate">អត្រាប្តូរប្រាក់ $1 = ៛ ${escapeHtml(khrRate.toLocaleString("en-US"))}</span>` : ""}
                 </div>
-                <div class="bank-row">
+                ${
+                  cfg.showBankInfo
+                    ? `<div class="bank-row">
                   <div class="qr-box">${qrHtml}</div>
                   <div class="bank-info">
-                    <div>${escapeHtml(cfg.bankLabel)} : ${escapeHtml(cfg.bankAccount)}</div>
-                    <div>Name : ${escapeHtml(cfg.bankAccountName)}</div>
+                    ${cfg.bankLabel || cfg.bankAccount ? `<div>${escapeHtml(cfg.bankLabel)}${cfg.bankLabel && cfg.bankAccount ? " : " : ""}${escapeHtml(cfg.bankAccount)}</div>` : ""}
+                    ${cfg.bankAccountName ? `<div>Name : ${escapeHtml(cfg.bankAccountName)}</div>` : ""}
                   </div>
-                </div>
+                </div>`
+                    : ""
+                }
+                ${cfg.footerNote ? `<div style="margin-top:6px;font-size:10px;line-height:1.35;color:#333;white-space:pre-line;">${escapeHtml(cfg.footerNote)}</div>` : ""}
               </td>
               <td class="summary-label">ប្រាក់សរុប</td>
               <td colspan="2" class="summary-val">${grandTotalCell}</td>
             </tr>
             <tr class="summary-row">
-              <td class="summary-label">ជំពាក់ចាស់</td>
-              <td colspan="2" class="summary-val">${oldDebtCell}</td>
-            </tr>
-            <tr class="summary-row">
-              <td class="summary-label">ជំពាក់សរុប</td>
-              <td colspan="2" class="summary-val">${totalDebtCell}</td>
-            </tr>
-            <tr class="summary-row">
-              <td class="summary-label">ប្រាក់សង</td>
+              <td class="summary-label">ប្រាក់ទទួលបាន</td>
               <td colspan="2" class="summary-val">${paidCell}</td>
             </tr>
             <tr class="summary-row">
-              <td class="summary-label">ប្រាក់នៅខ្វះ</td>
+              <td class="summary-label">ប្រាក់ជំពាក់</td>
               <td colspan="2" class="summary-val">${balanceCell}</td>
             </tr>
           </tfoot>
         </table>
 
         <div class="signatures">
-          <div>អ្នកលក់</div>
-          <div>អ្នកទទួល</div>
+          <div>${escapeHtml(cfg.sellerSignatureLabel)}</div>
+          <div>${escapeHtml(cfg.receiverSignatureLabel)}</div>
         </div>
       </section>`
     })

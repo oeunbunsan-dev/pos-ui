@@ -36,21 +36,63 @@ import { PROFILE_UPDATED_EVENT } from "@/src/shared/features/profile/views/profi
 import type { Locale } from "@/src/shared/i18n/translations"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
+// Temporarily hide stock alerts notification bell; set to true to re-enable
+const SHOW_STOCK_ALERTS_BELL = false
+
 const HEADER_LANGUAGES: { code: Locale; label: string; flag: string }[] = [
   { code: "km", label: "ភាសាខ្មែរ", flag: "🇰🇭" },
   { code: "en", label: "English", flag: "🇺🇸" },
 ]
 
+const KHMER_DIGITS = ["០", "១", "២", "៣", "៤", "៥", "៦", "៧", "៨", "៩"] as const
+const KHMER_WEEKDAYS = [
+  "អាទិត្យ",
+  "ចន្ទ",
+  "អង្គារ",
+  "ពុធ",
+  "ព្រហស្បតិ៍",
+  "សុក្រ",
+  "សៅរ៍",
+] as const
+const KHMER_MONTHS = [
+  "មករា",
+  "កុម្ភៈ",
+  "មីនា",
+  "មេសា",
+  "ឧសភា",
+  "មិថុនា",
+  "កក្កដា",
+  "សីហា",
+  "កញ្ញា",
+  "តុលា",
+  "វិច្ឆិកា",
+  "ធ្នូ",
+] as const
+
+function toKhmerDigits(value: string | number): string {
+  return String(value).replace(/\d/g, (d) => KHMER_DIGITS[Number(d)] ?? d)
+}
+
+function getKhmerPeriod(hour24: number): string {
+  if (hour24 < 12) return "ព្រឹក"
+  if (hour24 < 17) return "រសៀល"
+  if (hour24 < 20) return "ល្ងាច"
+  return "យប់"
+}
+
 function formatPosDateTime(date: Date): string {
-  const time = date.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  })
-  const day = String(date.getDate()).padStart(2, "0")
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const year = date.getFullYear()
-  return `${time.toLowerCase()} · ${day}-${month}-${year}`
+  const hour24 = date.getHours()
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12
+  const hh = toKhmerDigits(String(hour12).padStart(2, "0"))
+  const mm = toKhmerDigits(String(date.getMinutes()).padStart(2, "0"))
+  const period = getKhmerPeriod(hour24)
+
+  const weekday = KHMER_WEEKDAYS[date.getDay()]
+  const day = toKhmerDigits(String(date.getDate()).padStart(2, "0"))
+  const month = KHMER_MONTHS[date.getMonth()]
+  const year = toKhmerDigits(date.getFullYear())
+
+  return `ថ្ងៃ${weekday} ទី${day} ខែ${month} ឆ្នាំ${year} · ${hh}:${mm} ${period}`
 }
 
 export function PosHeader() {
@@ -127,11 +169,11 @@ export function PosHeader() {
 
       <div className="flex items-center gap-2 sm:gap-3">
         <div className="hidden items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground tabular-nums md:flex">
-          <Clock className="size-3.5 text-blue-600" />
-          <span>{formattedTime || "02:20 pm · 24-03-2021"}</span>
+          <Clock className="size-3.5 shrink-0 text-blue-600" />
+          <span className="whitespace-nowrap">{formattedTime || "—"}</span>
         </div>
 
-        <StockAlertsBell />
+        {SHOW_STOCK_ALERTS_BELL && <StockAlertsBell />}
 
         <DropdownMenu>
           <DropdownMenuTrigger

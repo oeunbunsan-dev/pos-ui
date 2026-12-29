@@ -14,6 +14,7 @@ import {
   ScrollText,
   ShieldCheck,
   ShoppingCart,
+  Tags,
   Truck,
   Users,
 } from "lucide-react"
@@ -23,6 +24,7 @@ export type NavSectionId =
   | "dashboard"
   | "customers"
   | "items"
+  | "categories"
   | "units"
   | "suppliers"
   | "reports"
@@ -69,6 +71,14 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/items",
     description: "Manage products, pricing, categories, and stock levels",
     icon: Package,
+    permissionModule: "items",
+  },
+  {
+    id: "categories",
+    label: "Categories",
+    href: "/categories",
+    description: "Create, edit, organize, and delete product categories",
+    icon: Tags,
     permissionModule: "items",
   },
   {

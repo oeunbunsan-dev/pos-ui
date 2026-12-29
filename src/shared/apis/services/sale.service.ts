@@ -132,6 +132,12 @@ export interface SaleApiRecord {
   lines?: SaleLineApiRecord[]
 }
 
+export interface RepaySaleInput {
+  amount: number
+  paymentMethod?: SalePaymentMethod
+  note?: string | null
+}
+
 export interface SaleListParams {
   search?: string
   status?: SaleStatus
@@ -199,6 +205,17 @@ class SaleService {
       SaleApiRecord | { message?: string; data: SaleApiRecord }
     >(`/sales/${id}/refund`)
     notifyStockAlertsUpdated()
+    return unwrapSaleRecord(res.data)
+  }
+
+  // Record a debt repayment against an invoice
+  repaySale = async (
+    id: string,
+    payload: RepaySaleInput,
+  ): Promise<SaleApiRecord> => {
+    const res = await apiInstance.post<
+      SaleApiRecord | { message?: string; data: SaleApiRecord }
+    >(`/sales/${id}/repay`, payload)
     return unwrapSaleRecord(res.data)
   }
 

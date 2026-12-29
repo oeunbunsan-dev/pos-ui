@@ -2,11 +2,13 @@
 
 import * as React from "react"
 import {
+  Banknote,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Eye,
+  Loader2,
   Printer,
   ReceiptText,
   RefreshCw,
@@ -28,7 +30,16 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -48,6 +59,7 @@ import {
 import { toast } from "@/components/ui/toast"
 import {
   type SaleApiRecord,
+  type SalePaymentMethod,
   saleService,
   type SaleStatus,
 } from "@/src/shared/apis/services/sale.service"
@@ -129,8 +141,319 @@ function toCompletedSale(
   }
 }
 
+// Temporarily hide Refund action button on /invoices; set to true to re-enable
+const SHOW_REFUND_ACTION = false
+
+interface RepayInvoiceDialogProps {
+  invoice: SaleApiRecord | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  khrRate: number
+  isKm: boolean
+  walkInLabel: string
+  onRepaid: (updated: SaleApiRecord) => void
+}
+
+function RepayInvoiceDialog({
+  invoice,
+  open,
+  onOpenChange,
+  khrRate,
+  isKm,
+  walkInLabel,
+  onRepaid,
+}: RepayInvoiceDialogProps) {
+  const remainingUsd = Math.max(0, Number(invoice?.remainingDebt ?? 0) || 0)
+  const effectiveRate = invoice?.khrRate ?? (khrRate > 0 ? khrRate : 4100)
+
+  const [currency, setCurrency] = React.useState<"usd" | "khr">("usd")
+  const [amountInput, setAmountInput] = React.useState(
+    remainingUsd > 0 ? remainingUsd.toFixed(2) : ""
+  )
+  const [paymentMethod, setPaymentMethod] =
+    React.useState<SalePaymentMethod>("cash")
+  const [note, setNote] = React.useState("")
+  const [error, setError] = React.useState("")
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
+
+  if (!invoice) return null
+
+  const isKhr = currency === "khr"
+  const parsedAmount = Number.parseFloat(amountInput)
+  const usdAmount =
+    Number.isFinite(parsedAmount) && parsedAmount > 0
+      ? isKhr
+        ? Number((parsedAmount / effectiveRate).toFixed(2))
+        : Number(parsedAmount.toFixed(2))
+      : 0
+
+  const handleCurrencyToggle = (next: "usd" | "khr") => {
+    if (next === currency) return
+    if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
+      setAmountInput(
+        next === "khr"
+          ? String(Math.round(parsedAmount * effectiveRate))
+          : (parsedAmount / effectiveRate).toFixed(2)
+      )
+    }
+    setCurrency(next)
+  }
+
+  const handlePayFull = () => {
+    setError("")
+    setAmountInput(
+      isKhr
+        ? String(Math.round(remainingUsd * effectiveRate))
+        : remainingUsd.toFixed(2)
+    )
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (isSubmitting) return
+    if (usdAmount <= 0) {
+      setError(
+        isKm
+          ? "សូមបញ្ចូលចំនួនប្រាក់សងឱ្យធំជាង 0"
+          : "Please enter a repayment amount greater than 0"
+      )
+      return
+    }
+    if (usdAmount > Number((remainingUsd + 0.01).toFixed(2))) {
+      setError(
+        isKm
+          ? `ចំនួនប្រាក់សងលើសពីប្រាក់ជំពាក់ (${formatUsd(remainingUsd)})`
+          : `Repayment amount exceeds remaining debt (${formatUsd(remainingUsd)})`
+      )
+      return
+    }
+
+    setError("")
+    setIsSubmitting(true)
+    try {
+      const updated = await saleService.repaySale(invoice.id, {
+        amount: Math.min(usdAmount, remainingUsd),
+        paymentMethod,
+        note: note.trim() || null,
+      })
+      onRepaid(updated)
+      onOpenChange(false)
+    } catch (err) {
+      setError(
+        getApiErrorMessage(
+          err,
+          isKm
+            ? "មិនអាចកត់ត្រាការសងប្រាក់បានទេ។"
+            : "Unable to record repayment. Please try again."
+        )
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!isSubmitting) onOpenChange(nextOpen)
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Banknote className="size-4 text-emerald-600" />
+            <span>{isKm ? "សងប្រាក់ជំពាក់វិក្កយបត្រ" : "Repay Invoice Debt"}</span>
+          </DialogTitle>
+          <DialogDescription>
+            <span className="font-mono font-semibold text-foreground">
+              {invoice.invoiceNo}
+            </span>{" "}
+            · {invoice.customerName || walkInLabel}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">
+                {isKm ? "ប្រាក់សរុប" : "Invoice Total"}
+              </span>
+              <span className="font-medium tabular-nums">
+                {formatUsd(Number(invoice.total) || 0)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">
+                {isKm ? "ប្រាក់ទទួលបានរួច" : "Paid So Far"}
+              </span>
+              <span className="font-medium tabular-nums">
+                {formatUsd(Number(invoice.paid) || 0)}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between border-t pt-1.5">
+              <span className="font-semibold text-rose-600 dark:text-rose-400">
+                {isKm ? "ប្រាក់ជំពាក់នៅសល់" : "Remaining Debt"}
+              </span>
+              <div className="text-right tabular-nums">
+                <p className="text-sm font-bold text-rose-600 dark:text-rose-400">
+                  {formatUsd(remainingUsd)}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {formatKhr(remainingUsd, effectiveRate)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="repay-amount" className="text-xs font-medium">
+                {isKm ? "ចំនួនប្រាក់សង" : "Repayment Amount"} (
+                {isKhr ? "៛" : "$"})
+              </Label>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={isSubmitting}
+                  onClick={handlePayFull}
+                  className="h-6 px-2 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-800 dark:text-emerald-300"
+                >
+                  {isKm ? "សងទាំងអស់" : "Pay Full"}
+                </Button>
+                <div className="inline-flex items-center rounded-md border bg-muted/60 p-0.5">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleCurrencyToggle("usd")}
+                    className={`h-5 rounded px-2 text-[10px] font-semibold transition-colors ${
+                      !isKhr
+                        ? "bg-blue-600 text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    $ USD
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleCurrencyToggle("khr")}
+                    className={`h-5 rounded px-2 text-[10px] font-semibold transition-colors ${
+                      isKhr
+                        ? "bg-blue-600 text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    ៛ KHR
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <Input
+              id="repay-amount"
+              type="number"
+              step="any"
+              min={0}
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+              placeholder={isKhr ? "0" : "0.00"}
+              className="text-right font-semibold tabular-nums"
+              autoFocus
+              disabled={isSubmitting}
+            />
+            {usdAmount > 0 && (
+              <p className="text-right text-[11px] text-muted-foreground tabular-nums">
+                {isKhr
+                  ? `≈ ${formatUsd(usdAmount)}`
+                  : `≈ ${formatKhr(usdAmount, effectiveRate)}`}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label className="text-xs font-medium">
+                {isKm ? "វិធីទូទាត់" : "Payment Method"}
+              </Label>
+              <Select
+                value={paymentMethod}
+                onValueChange={(v) => {
+                  if (v === "cash" || v === "khqr" || v === "card") {
+                    setPaymentMethod(v)
+                  }
+                }}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">
+                    {isKm ? "សាច់ប្រាក់" : "Cash"}
+                  </SelectItem>
+                  <SelectItem value="khqr">KHQR</SelectItem>
+                  <SelectItem value="card">
+                    {isKm ? "កាតធនាគារ" : "Card"}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="repay-note" className="text-xs font-medium">
+                {isKm ? "កំណត់ចំណាំ (ស្រេចចិត្ត)" : "Note (Optional)"}
+              </Label>
+              <Input
+                id="repay-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={isKm ? "ឧ. សងតាម ABA..." : "e.g. Paid via ABA..."}
+                maxLength={255}
+                className="h-9 text-xs"
+                disabled={isSubmitting}
+              />
+            </div>
+          </div>
+
+          {error && (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
+
+          <DialogFooter className="pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => onOpenChange(false)}
+            >
+              {isKm ? "បោះបង់" : "Cancel"}
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSubmitting || usdAmount <= 0}
+              className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              {isSubmitting ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Banknote className="size-4" />
+              )}
+              <span>{isKm ? "បញ្ជាក់ការសងប្រាក់" : "Confirm Repayment"}</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function InvoicesView() {
-  const { t, khrRate } = useAppSettings()
+  const { t, locale, khrRate, invoiceConfig } = useAppSettings()
+  const isKm = locale === "km"
   const ip = t.invoicesPage
 
   const [invoices, setInvoices] = React.useState<SaleApiRecord[]>([])
@@ -155,6 +478,9 @@ export function InvoicesView() {
     null,
   )
   const [refunding, setRefunding] = React.useState(false)
+  const [repayTarget, setRepayTarget] = React.useState<SaleApiRecord | null>(
+    null,
+  )
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -214,17 +540,23 @@ export function InvoicesView() {
 
   const pageStats = React.useMemo(() => {
     let completed = 0
+    let inDebt = 0
     let refunded = 0
     let revenue = 0
     for (const inv of invoices) {
       if (inv.status === "refunded") {
         refunded += 1
       } else {
-        completed += 1
+        const debt = Math.max(0, Number(inv.remainingDebt ?? 0) || 0)
+        if (debt > 0) {
+          inDebt += 1
+        } else {
+          completed += 1
+        }
         revenue += Number(inv.total) || 0
       }
     }
-    return { completed, refunded, revenue }
+    return { completed, inDebt, refunded, revenue }
   }, [invoices])
 
   const hasFilters = Boolean(
@@ -249,7 +581,7 @@ export function InvoicesView() {
 
   const handlePrintInvoice = (record: SaleApiRecord) => {
     const completed = toCompletedSale(record, khrRate, t.sales.walkInCustomer)
-    printInvoiceDocument(completed, completed.khrRate ?? khrRate)
+    printInvoiceDocument(completed, completed.khrRate ?? khrRate, invoiceConfig)
   }
 
   const handleConfirmRefund = async () => {
@@ -335,10 +667,18 @@ export function InvoicesView() {
         </Card>
         <Card className="gap-1 rounded-xl border bg-card p-4 shadow-2xs">
           <p className="text-xs font-medium text-muted-foreground">
-            {ip.refundedCount}
+            {SHOW_REFUND_ACTION
+              ? ip.refundedCount
+              : isKm
+                ? "វិក្កយបត្រជំពាក់"
+                : "In Debt"}
           </p>
-          <p className="text-2xl font-bold text-rose-600 tabular-nums">
-            {pageStats.refunded}
+          <p
+            className={`text-2xl font-bold tabular-nums ${
+              SHOW_REFUND_ACTION ? "text-rose-600" : "text-amber-600"
+            }`}
+          >
+            {SHOW_REFUND_ACTION ? pageStats.refunded : pageStats.inDebt}
           </p>
         </Card>
       </div>
@@ -446,6 +786,9 @@ export function InvoicesView() {
                 <TableHead className="text-right text-xs font-semibold text-muted-foreground">
                   {ip.colPaid}
                 </TableHead>
+                <TableHead className="text-right text-xs font-semibold text-muted-foreground">
+                  {isKm ? "ប្រាក់ជំពាក់" : "Debt"}
+                </TableHead>
                 <TableHead className="text-center text-xs font-semibold text-muted-foreground">
                   {ip.colStatus}
                 </TableHead>
@@ -479,6 +822,9 @@ export function InvoicesView() {
                     <TableCell className="text-right">
                       <Skeleton className="ml-auto h-4 w-16" />
                     </TableCell>
+                    <TableCell className="text-right">
+                      <Skeleton className="ml-auto h-4 w-16" />
+                    </TableCell>
                     <TableCell className="text-center">
                       <Skeleton className="mx-auto h-5 w-20 rounded-full" />
                     </TableCell>
@@ -489,7 +835,7 @@ export function InvoicesView() {
                 ))
               ) : invoices.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="py-16 text-center">
+                  <TableCell colSpan={10} className="py-16 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                         <ReceiptText className="size-5" />
@@ -507,12 +853,14 @@ export function InvoicesView() {
                 invoices.map((inv) => {
                   const invTotal = Number(inv.total) || 0
                   const invPaid = Number(inv.paid) || 0
+                  const invDebt = Math.max(0, Number(inv.remainingDebt ?? 0) || 0)
                   const invKhrRate = inv.khrRate ?? khrRate
                   const itemCount = (inv.lines ?? []).reduce(
                     (sum, l) => sum + (l.quantity || 0),
                     0,
                   )
                   const isRefunded = inv.status === "refunded"
+                  const hasDebt = !isRefunded && invDebt > 0
 
                   return (
                     <TableRow
@@ -556,20 +904,57 @@ export function InvoicesView() {
                       <TableCell className="text-right text-xs font-medium text-muted-foreground tabular-nums">
                         {formatUsd(invPaid)}
                       </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {hasDebt ? (
+                          <div>
+                            <p className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                              {formatUsd(invDebt)}
+                            </p>
+                            <p className="text-[10px] text-rose-500/80 dark:text-rose-400/80">
+                              {formatKhr(invDebt, invKhrRate)}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground/60">
+                            —
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-center">
                         <Badge
                           variant="secondary"
                           className={`rounded-full text-[11px] font-medium ${
                             isRefunded
                               ? "bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                              : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              : hasDebt
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                           }`}
                         >
-                          {isRefunded ? ip.statusRefunded : ip.statusCompleted}
+                          {isRefunded
+                            ? ip.statusRefunded
+                            : hasDebt
+                              ? isKm
+                                ? "ជំពាក់"
+                                : "In Debt"
+                              : ip.statusCompleted}
                         </Badge>
                       </TableCell>
                       <TableCell className="pr-5 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {hasDebt && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setRepayTarget(inv)}
+                              title={isKm ? "សងប្រាក់ជំពាក់" : "Repay debt"}
+                              className="h-7 gap-1 border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300"
+                            >
+                              <Banknote className="size-3.5" />
+                              <span>{isKm ? "សងប្រាក់" : "Repay"}</span>
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="outline"
@@ -592,7 +977,7 @@ export function InvoicesView() {
                           >
                             <Printer className="size-3.5" />
                           </Button>
-                          {!isRefunded && (
+                          {SHOW_REFUND_ACTION && !isRefunded && (
                             <Button
                               type="button"
                               variant="outline"
@@ -683,6 +1068,31 @@ export function InvoicesView() {
         onOpenChange={setReceiptOpen}
         onNewSale={() => setReceiptOpen(false)}
         primaryActionLabel={ip.closeReceipt}
+      />
+
+      {/* Repay Invoice Debt Dialog */}
+      <RepayInvoiceDialog
+        key={repayTarget ? `repay-${repayTarget.id}` : "repay-closed"}
+        invoice={repayTarget}
+        open={Boolean(repayTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setRepayTarget(null)
+        }}
+        khrRate={khrRate}
+        isKm={isKm}
+        walkInLabel={t.sales.walkInCustomer}
+        onRepaid={(updated) => {
+          setInvoices((prev) =>
+            prev.map((inv) => (inv.id === updated.id ? updated : inv))
+          )
+          toast.add({
+            type: "success",
+            title: isKm ? "បានកត់ត្រាការសងប្រាក់" : "Repayment recorded",
+            description: `${updated.invoiceNo} · ${
+              isKm ? "នៅសល់" : "Remaining"
+            } ${formatUsd(Number(updated.remainingDebt ?? 0) || 0)}`,
+          })
+        }}
       />
 
       {/* Refund Confirmation Dialog */}

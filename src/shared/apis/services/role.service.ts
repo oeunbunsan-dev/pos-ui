@@ -50,6 +50,7 @@ export type SellerMenuItemId =
   | "invoices"
   | "customers"
   | "items"
+  | "categories"
   | "units"
   | "suppliers"
   | "receiving"

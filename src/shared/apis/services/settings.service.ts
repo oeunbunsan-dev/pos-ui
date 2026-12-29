@@ -1,5 +1,45 @@
 import { apiInstance } from "../core"
 
+export interface InvoiceConfig {
+  shopTitle: string
+  shopAddress: string
+  invoiceTitleKh: string
+  invoiceTitleEn: string
+  phoneLine1: string
+  phoneLine2: string
+  defaultSellerName: string
+  showBankInfo: boolean
+  bankLabel: string
+  bankAccount: string
+  bankAccountName: string
+  qrImageUrl: string
+  footerNote: string
+  sellerSignatureLabel: string
+  receiverSignatureLabel: string
+  showExchangeRate: boolean
+  rowsPerPage: number
+}
+
+export const DEFAULT_INVOICE_CONFIG: InvoiceConfig = {
+  shopTitle: "មានលក់គ្រឿងបន្លាស់ម៉ូតូ និងប្រេងម៉ាស៊ីនគ្រប់ប្រភេទ",
+  shopAddress: "ក្នុងបុរីត្រពាំងថ្លឹង",
+  invoiceTitleKh: "វិក្កយបត្រ",
+  invoiceTitleEn: "INVOICE",
+  phoneLine1: "095 28 13 28 / 093 28 13 28",
+  phoneLine2: "015 28 13 28",
+  defaultSellerName: "NAICHY",
+  showBankInfo: true,
+  bankLabel: "ABA ($)",
+  bankAccount: "002 020 691",
+  bankAccountName: "Naychi NY",
+  qrImageUrl: "",
+  footerNote: "",
+  sellerSignatureLabel: "អ្នកលក់",
+  receiverSignatureLabel: "អ្នកទទួល",
+  showExchangeRate: true,
+  rowsPerPage: 14,
+}
+
 export interface StoreSettingsApiRecord {
   storeName: string
   storeSubtitle: string
@@ -7,6 +47,7 @@ export interface StoreSettingsApiRecord {
   khmerFont: "kantumruy-pro" | "koulen"
   englishFont: "google-sans" | "inter"
   khrRate: number
+  invoiceConfig?: InvoiceConfig
   updatedAt?: string
 }
 
@@ -17,6 +58,7 @@ export interface UpdateStoreSettingsInput {
   khmerFont?: "kantumruy-pro" | "koulen"
   englishFont?: "google-sans" | "inter"
   khrRate?: number
+  invoiceConfig?: Partial<InvoiceConfig>
 }
 
 export interface SyncExchangeRateResponse {

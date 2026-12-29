@@ -46,12 +46,13 @@ const DEFAULT_SELLER_MENU_ITEMS: SellerMenuItemConfig[] = [
   { id: "invoices", visible: true, order: 2, isDefault: false },
   { id: "customers", visible: true, order: 3, isDefault: false },
   { id: "items", visible: true, order: 4, isDefault: false },
-  { id: "units", visible: false, order: 5, isDefault: false },
-  { id: "suppliers", visible: false, order: 6, isDefault: false },
-  { id: "receiving", visible: false, order: 7, isDefault: false },
-  { id: "reports", visible: false, order: 8, isDefault: false },
-  { id: "employees", visible: false, order: 9, isDefault: false },
-  { id: "auditLogs", visible: false, order: 10, isDefault: false },
+  { id: "categories", visible: true, order: 5, isDefault: false },
+  { id: "units", visible: false, order: 6, isDefault: false },
+  { id: "suppliers", visible: false, order: 7, isDefault: false },
+  { id: "receiving", visible: false, order: 8, isDefault: false },
+  { id: "reports", visible: false, order: 9, isDefault: false },
+  { id: "employees", visible: false, order: 10, isDefault: false },
+  { id: "auditLogs", visible: false, order: 11, isDefault: false },
 ]
 
 const NAV_ITEM_BY_ID = new Map<string, NavItem>(

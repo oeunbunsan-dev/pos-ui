@@ -46,7 +46,7 @@ export function SaleReceiptDialog({
   currency = "usd",
   primaryActionLabel,
 }: SaleReceiptDialogProps) {
-  const { t, khrRate } = useAppSettings()
+  const { t, khrRate, invoiceConfig } = useAppSettings()
   const [pageState, setPageState] = React.useState<{
     invoiceNo: string | null
     index: number
@@ -57,8 +57,8 @@ export function SaleReceiptDialog({
   } | null>(null)
 
   const pages = React.useMemo(
-    () => (sale ? paginateInvoiceLines(sale.lines) : []),
-    [sale],
+    () => (sale ? paginateInvoiceLines(sale.lines, invoiceConfig.rowsPerPage) : []),
+    [sale, invoiceConfig.rowsPerPage],
   )
 
   if (!sale) return null
@@ -74,7 +74,7 @@ export function SaleReceiptDialog({
   const activePage = pages[safePageIndex]
 
   const handlePrint = () => {
-    printInvoiceDocument(sale, activeKhrRate, undefined, activeCurrency)
+    printInvoiceDocument(sale, activeKhrRate, invoiceConfig, activeCurrency)
   }
 
   return (
@@ -182,6 +182,7 @@ export function SaleReceiptDialog({
               page={activePage}
               khrRate={activeKhrRate}
               currency={activeCurrency}
+              config={invoiceConfig}
             />
           )}
         </div>

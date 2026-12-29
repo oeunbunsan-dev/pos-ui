@@ -35,6 +35,7 @@ import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
+import { InvoiceSettingsCard } from "@/src/shared/features/settings/components/invoice-settings-card"
 import {
   ENGLISH_FONT_VARS,
   KHMER_FONT_VARS,
@@ -343,6 +344,9 @@ export function StoreSettingsView() {
           </Button>
         </div>
       </div>
+
+      {/* Invoice Header & Footer Card */}
+      <InvoiceSettingsCard />
 
       {/* Exchange Rate (USD -> KHR) Card */}
       <Card className="shadow-xs">

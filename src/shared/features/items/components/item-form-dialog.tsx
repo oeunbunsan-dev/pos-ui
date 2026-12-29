@@ -61,6 +61,10 @@ import {
 } from "@/src/shared/features/items/utils/unit-presets"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 
+// Temporarily hide Packaging Units & Track Stock sections; set to true to re-enable
+const SHOW_PACKAGING_UNITS_SECTION = false
+const SHOW_TRACK_STOCK_SECTION = false
+
 export interface ItemFormValues {
   name: string
   upc: string
@@ -199,7 +203,7 @@ export function ItemFormDialog({
     setPriceCurrency(nextCurrency)
   }
   const [trackStock, setTrackStock] = React.useState(
-    editingItem ? editingItem.quantity !== null : true
+    editingItem ? editingItem.quantity !== null : SHOW_TRACK_STOCK_SECTION
   )
   const [stockInputUnitKey, setStockInputUnitKey] =
     React.useState<string>("base")
@@ -978,6 +982,7 @@ export function ItemFormDialog({
           )}
 
           {/* Dynamic Packaging Units Editor */}
+          {SHOW_PACKAGING_UNITS_SECTION && (
           <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-0.5">
@@ -1325,8 +1330,10 @@ export function ItemFormDialog({
               </div>
             )}
           </div>
+          )}
 
           {/* Inventory & Stock Tracking */}
+          {SHOW_TRACK_STOCK_SECTION && (
           <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-0.5">
@@ -1484,6 +1491,7 @@ export function ItemFormDialog({
               </div>
             )}
           </div>
+          )}
 
           {submitError && (
             <p role="alert" className="text-sm text-destructive">

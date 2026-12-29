@@ -16,6 +16,7 @@ export interface TranslationDictionary {
     dashboard: string
     customers: string
     items: string
+    categories: string
     units: string
     suppliers: string
     reports: string
@@ -34,6 +35,7 @@ export interface TranslationDictionary {
     dashboard: string
     customers: string
     items: string
+    categories: string
     units: string
     suppliers: string
     reports: string
