@@ -6,6 +6,7 @@ import {
   Eye,
   FileText,
   Loader2,
+  Palette,
   QrCode,
   RotateCcw,
   Save,
@@ -44,6 +45,26 @@ import {
 import type { CompletedSale } from "@/src/shared/features/sales/data/sale-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 import { formatApiError } from "@/src/shared/utils/api-error"
+
+const INVOICE_COLOR_PRESETS = [
+  "#111111",
+  "#1d4ed8",
+  "#15803d",
+  "#b91c1c",
+  "#dc2626",
+  "#d97706",
+] as const
+
+type InvoiceColorFieldKey =
+  | "headerTextColor"
+  | "tableHeaderBgColor"
+  | "tableHeaderTextColor"
+  | "borderColor"
+  | "priceTextColor"
+  | "discountTextColor"
+  | "totalTextColor"
+  | "paidTextColor"
+  | "debtTextColor"
 
 const SAMPLE_PREVIEW_SALE: CompletedSale = {
   invoiceNo: "INV-2026-0001",
@@ -521,6 +542,121 @@ export function InvoiceSettingsCard() {
               </div>
             </div>
           </div>
+
+          <Separator />
+
+          {/* Section 4: Invoice Colors */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Palette className="size-4 text-blue-600" />
+              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                {isKm ? "៤. ពណ៌លើវិក្កយបត្រ (Colors)" : "4. Invoice Colors"}
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {(
+                [
+                  {
+                    key: "totalTextColor",
+                    label: isKm ? "ពណ៌ប្រាក់សរុប" : "Total Amount Color",
+                  },
+                  {
+                    key: "paidTextColor",
+                    label: isKm ? "ពណ៌ប្រាក់ទទួលបាន" : "Amount Received Color",
+                  },
+                  {
+                    key: "debtTextColor",
+                    label: isKm ? "ពណ៌ប្រាក់ជំពាក់" : "Amount Owed / Debt Color",
+                  },
+                  {
+                    key: "priceTextColor",
+                    label: isKm ? "ពណ៌តម្លៃទំនិញ" : "Item Price Color",
+                  },
+                  {
+                    key: "discountTextColor",
+                    label: isKm ? "ពណ៌បញ្ចុះតម្លៃ" : "Discount Color",
+                  },
+                  {
+                    key: "headerTextColor",
+                    label: isKm ? "ពណ៌ក្បាលវិក្កយបត្រ" : "Header Title Color",
+                  },
+                  {
+                    key: "tableHeaderBgColor",
+                    label: isKm ? "ផ្ទៃក្បាលតារាង" : "Table Header Background",
+                  },
+                  {
+                    key: "tableHeaderTextColor",
+                    label: isKm ? "អក្សរក្បាលតារាង" : "Table Header Text",
+                  },
+                  {
+                    key: "borderColor",
+                    label: isKm ? "ពណ៌បន្ទាត់តារាង" : "Table Border Color",
+                  },
+                ] as Array<{ key: InvoiceColorFieldKey; label: string }>
+              ).map(({ key, label }) => {
+                const value = activeConfig[key] || DEFAULT_INVOICE_CONFIG[key]
+                return (
+                  <div
+                    key={key}
+                    className="space-y-2 rounded-lg border bg-muted/20 p-2.5"
+                  >
+                    <Label htmlFor={`inv-color-${key}`} className="text-xs font-medium">
+                      {label}
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id={`inv-color-${key}`}
+                        type="color"
+                        value={value}
+                        disabled={isSaving}
+                        onChange={(e) => updateField(key, e.target.value)}
+                        className="h-8 w-10 shrink-0 cursor-pointer rounded-md border bg-background p-0.5"
+                      />
+                      <Input
+                        value={value}
+                        disabled={isSaving}
+                        onChange={(e) => {
+                          const raw = e.target.value
+                          if (/^#[0-9a-fA-F]{0,6}$/.test(raw)) {
+                            updateField(key, raw)
+                          }
+                        }}
+                        onBlur={(e) => {
+                          if (!/^#[0-9a-fA-F]{6}$/.test(e.target.value)) {
+                            updateField(key, DEFAULT_INVOICE_CONFIG[key])
+                          }
+                        }}
+                        maxLength={7}
+                        className="h-8 font-mono text-xs uppercase"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(key === "tableHeaderBgColor"
+                        ? ["#ffffff", "#f1f5f9", "#eff6ff", "#ecfdf5", "#1e293b", "#1d4ed8"]
+                        : INVOICE_COLOR_PRESETS
+                      ).map((swatch) => (
+                        <button
+                          key={swatch}
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => updateField(key, swatch)}
+                          title={swatch}
+                          aria-label={`Set ${label} to ${swatch}`}
+                          style={{ backgroundColor: swatch }}
+                          className={`size-4 rounded-full border transition-transform hover:scale-110 ${
+                            value.toLowerCase() === swatch.toLowerCase()
+                              ? "ring-2 ring-blue-600 ring-offset-1"
+                              : "border-black/20"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -542,7 +678,7 @@ export function InvoiceSettingsCard() {
                 sale={SAMPLE_PREVIEW_SALE}
                 page={previewPages[0]}
                 khrRate={khrRate}
-                currency="usd"
+                currency="khr"
                 config={activeConfig}
               />
             )}

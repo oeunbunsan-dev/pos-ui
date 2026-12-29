@@ -258,7 +258,7 @@ export function InvoicePageSheet({
   sale,
   page,
   khrRate,
-  currency = "usd",
+  currency = "khr",
   config,
 }: InvoicePageSheetProps) {
   const formatAmount = (amount: number) =>
@@ -284,8 +284,9 @@ export function InvoicePageSheet({
       {/* Top Store Header */}
       <div className="text-center">
         <h2
-          className="text-[16px] leading-snug font-normal tracking-wide text-[#111111]"
+          className="text-[16px] leading-snug font-normal tracking-wide"
           style={{
+            color: cfg.headerTextColor,
             fontFamily:
               "var(--font-moul), 'Khmer OS Muol Light', var(--font-khmer-active), serif",
           }}
@@ -300,10 +301,10 @@ export function InvoicePageSheet({
           {cfg.shopAddress}
         </div>
 
-        <div className="text-center">
+        <div className="text-center" style={{ color: cfg.headerTextColor }}>
           {cfg.invoiceTitleKh && (
             <div
-              className="text-[14px] leading-snug text-[#111111]"
+              className="text-[14px] leading-snug"
               style={{
                 fontFamily:
                   "var(--font-moul), 'Khmer OS Muol Light', var(--font-khmer-active), serif",
@@ -313,7 +314,7 @@ export function InvoicePageSheet({
             </div>
           )}
           {cfg.invoiceTitleEn && (
-            <div className="text-[12px] font-bold tracking-[0.06em] text-[#111111]">
+            <div className="text-[12px] font-bold tracking-[0.06em]">
               {cfg.invoiceTitleEn}
             </div>
           )}
@@ -328,7 +329,10 @@ export function InvoicePageSheet({
       {/* Customer & Invoice Info Boxes */}
       <div className="mt-2 grid grid-cols-[1fr_185px] gap-2 text-[11px] leading-[1.55]">
         {/* Left Box: Customer Info */}
-        <div className="border border-[#111111] px-2.5 py-1.5">
+        <div
+          className="border px-2.5 py-1.5"
+          style={{ borderColor: cfg.borderColor }}
+        >
           <div className="grid grid-cols-[66px_8px_1fr] items-baseline">
             <span>អតិថិជន</span>
             <span>:</span>
@@ -347,7 +351,10 @@ export function InvoicePageSheet({
         </div>
 
         {/* Right Box: Invoice Metadata */}
-        <div className="border border-[#111111] px-2.5 py-1.5">
+        <div
+          className="border px-2.5 py-1.5"
+          style={{ borderColor: cfg.borderColor }}
+        >
           <div className="grid grid-cols-[62px_8px_1fr] items-baseline">
             <span>Inv. N°</span>
             <span>:</span>
@@ -378,13 +385,19 @@ export function InvoicePageSheet({
         </colgroup>
 
         <thead>
-          <tr className="h-[28px] text-center font-bold text-[#111111]">
-            <th className="border border-[#111111] px-1 py-1 font-bold">ល.រ</th>
-            <th className="border border-[#111111] px-2 py-1 font-bold">មុខទំនិញ</th>
-            <th className="border border-[#111111] px-1 py-1 font-bold">ចំនួន</th>
-            <th className="border border-[#111111] px-1.5 py-1 font-bold">តម្លៃរាយ</th>
-            <th className="border border-[#111111] px-1 py-1 font-bold">បញ្ចុះតម្លៃ</th>
-            <th className="border border-[#111111] px-1.5 py-1 font-bold">តម្លៃសរុប</th>
+          <tr
+            className="h-[28px] text-center font-bold"
+            style={{
+              backgroundColor: cfg.tableHeaderBgColor,
+              color: cfg.tableHeaderTextColor,
+            }}
+          >
+            <th className="border px-1 py-1 font-bold" style={{ borderColor: cfg.borderColor }}>ល.រ</th>
+            <th className="border px-2 py-1 font-bold" style={{ borderColor: cfg.borderColor }}>មុខទំនិញ</th>
+            <th className="border px-1 py-1 font-bold" style={{ borderColor: cfg.borderColor }}>ចំនួន</th>
+            <th className="border px-1.5 py-1 font-bold" style={{ borderColor: cfg.borderColor }}>តម្លៃរាយ</th>
+            <th className="border px-1 py-1 font-bold" style={{ borderColor: cfg.borderColor }}>បញ្ចុះតម្លៃ</th>
+            <th className="border px-1.5 py-1 font-bold" style={{ borderColor: cfg.borderColor }}>តម្លៃសរុប</th>
           </tr>
         </thead>
 
@@ -394,8 +407,11 @@ export function InvoicePageSheet({
             const isLastDataRow =
               index === page.lines.length - 1 && emptyRowCount === 0
             const rowBottomClass = isLastDataRow
-              ? "border-b border-solid border-[#111111]"
+              ? "border-b border-solid"
               : "border-b border-dotted border-[#333333]"
+            const cellBorderStyle: React.CSSProperties = isLastDataRow
+              ? { borderColor: cfg.borderColor }
+              : { borderLeftColor: cfg.borderColor, borderRightColor: cfg.borderColor }
             const { netTotal } = computeCartLinePricing(line)
             const discountText = formatInvoiceLineDiscount(
               line,
@@ -406,33 +422,39 @@ export function InvoicePageSheet({
             return (
               <tr key={line.lineKey} className="h-[25px]">
                 <td
-                  className={`border-x border-[#111111] ${rowBottomClass} px-1 py-0.5 text-center tabular-nums`}
+                  className={`border-x ${rowBottomClass} px-1 py-0.5 text-center tabular-nums`}
+                  style={cellBorderStyle}
                 >
                   {rowNumber}
                 </td>
                 <td
-                  className={`border-x border-[#111111] ${rowBottomClass} truncate px-2 py-0.5 text-left`}
+                  className={`border-x ${rowBottomClass} truncate px-2 py-0.5 text-left`}
+                  style={cellBorderStyle}
                   title={line.item.name}
                 >
                   {line.item.name}
                 </td>
                 <td
-                  className={`border-x border-[#111111] ${rowBottomClass} px-1 py-0.5 text-center tabular-nums`}
+                  className={`border-x ${rowBottomClass} px-1 py-0.5 text-center tabular-nums`}
+                  style={cellBorderStyle}
                 >
                   {formatInvoiceQuantity(line)}
                 </td>
                 <td
-                  className={`border-x border-[#111111] ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums text-[#b91c1c]`}
+                  className={`border-x ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums`}
+                  style={{ ...cellBorderStyle, color: cfg.priceTextColor }}
                 >
                   {formatAmount(line.unitPrice)}
                 </td>
                 <td
-                  className={`border-x border-[#111111] ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums text-[#15803d]`}
+                  className={`border-x ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums`}
+                  style={{ ...cellBorderStyle, color: cfg.discountTextColor }}
                 >
                   {discountText}
                 </td>
                 <td
-                  className={`border-x border-[#111111] ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums text-[#b91c1c]`}
+                  className={`border-x ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums`}
+                  style={{ ...cellBorderStyle, color: cfg.priceTextColor }}
                 >
                   {formatAmount(netTotal)}
                 </td>
@@ -443,27 +465,30 @@ export function InvoicePageSheet({
           {Array.from({ length: emptyRowCount }).map((_, idx) => {
             const isLastEmptyRow = idx === emptyRowCount - 1
             const rowBottomClass = isLastEmptyRow
-              ? "border-b border-solid border-[#111111]"
+              ? "border-b border-solid"
               : "border-b border-dotted border-[#333333]"
+            const cellBorderStyle: React.CSSProperties = isLastEmptyRow
+              ? { borderColor: cfg.borderColor }
+              : { borderLeftColor: cfg.borderColor, borderRightColor: cfg.borderColor }
 
             return (
               <tr key={`empty-${idx}`} className="h-[25px]">
-                <td className={`border-x border-[#111111] ${rowBottomClass} px-1 py-0.5`}>
+                <td className={`border-x ${rowBottomClass} px-1 py-0.5`} style={cellBorderStyle}>
                   &nbsp;
                 </td>
-                <td className={`border-x border-[#111111] ${rowBottomClass} px-2 py-0.5`}>
+                <td className={`border-x ${rowBottomClass} px-2 py-0.5`} style={cellBorderStyle}>
                   &nbsp;
                 </td>
-                <td className={`border-x border-[#111111] ${rowBottomClass} px-1 py-0.5`}>
+                <td className={`border-x ${rowBottomClass} px-1 py-0.5`} style={cellBorderStyle}>
                   &nbsp;
                 </td>
-                <td className={`border-x border-[#111111] ${rowBottomClass} px-1.5 py-0.5`}>
+                <td className={`border-x ${rowBottomClass} px-1.5 py-0.5`} style={cellBorderStyle}>
                   &nbsp;
                 </td>
-                <td className={`border-x border-[#111111] ${rowBottomClass} px-1.5 py-0.5`}>
+                <td className={`border-x ${rowBottomClass} px-1.5 py-0.5`} style={cellBorderStyle}>
                   &nbsp;
                 </td>
-                <td className={`border-x border-[#111111] ${rowBottomClass} px-1.5 py-0.5`}>
+                <td className={`border-x ${rowBottomClass} px-1.5 py-0.5`} style={cellBorderStyle}>
                   &nbsp;
                 </td>
               </tr>
@@ -517,15 +542,19 @@ export function InvoicePageSheet({
                 </div>
               )}
             </td>
-            <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
+            <td
+              className="border px-1.5 py-0.5 text-center font-semibold"
+              style={{ borderColor: cfg.borderColor }}
+            >
               ប្រាក់សរុប
             </td>
             <td
               colSpan={2}
-              className="border border-[#111111] px-2 py-0.5 text-right tabular-nums"
+              className="border px-2 py-0.5 text-right tabular-nums"
+              style={{ borderColor: cfg.borderColor }}
             >
               {page.isLastPage ? (
-                <span className="font-bold text-[#b91c1c]">
+                <span className="font-bold" style={{ color: cfg.totalTextColor }}>
                   {formatAmount(sale.total)}
                 </span>
               ) : (
@@ -536,12 +565,16 @@ export function InvoicePageSheet({
 
           {/* Row 2: ប្រាក់ទទួលបាន (Amount Received) */}
           <tr className="h-[25px]">
-            <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
+            <td
+              className="border px-1.5 py-0.5 text-center font-semibold"
+              style={{ borderColor: cfg.borderColor }}
+            >
               ប្រាក់ទទួលបាន
             </td>
             <td
               colSpan={2}
-              className="border border-[#111111] px-2 py-0.5 text-right font-medium tabular-nums text-[#111111]"
+              className="border px-2 py-0.5 text-right font-medium tabular-nums"
+              style={{ borderColor: cfg.borderColor, color: cfg.paidTextColor }}
             >
               {page.isLastPage ? formatAmount(sale.paid) : ""}
             </td>
@@ -549,12 +582,16 @@ export function InvoicePageSheet({
 
           {/* Row 3: ប្រាក់ជំពាក់ (Amount Owed) */}
           <tr className="h-[25px]">
-            <td className="border border-[#111111] px-1.5 py-0.5 text-center font-semibold">
+            <td
+              className="border px-1.5 py-0.5 text-center font-semibold"
+              style={{ borderColor: cfg.borderColor }}
+            >
               ប្រាក់ជំពាក់
             </td>
             <td
               colSpan={2}
-              className="border border-[#111111] px-2 py-0.5 text-right font-bold tabular-nums text-[#b91c1c]"
+              className="border px-2 py-0.5 text-right font-bold tabular-nums"
+              style={{ borderColor: cfg.borderColor, color: cfg.debtTextColor }}
             >
               {page.isLastPage ? formatAmount(remainingBalance) : ""}
             </td>
@@ -589,7 +626,7 @@ export function printInvoiceDocument(
   sale: CompletedSale,
   khrRate: number,
   config?: Partial<InvoiceHeaderConfig>,
-  currency: SaleCurrency = "usd",
+  currency: SaleCurrency = "khr",
 ): boolean {
   const cfg = { ...DEFAULT_INVOICE_CONFIG, ...config }
   const formatAmount = (amount: number) =>
@@ -655,12 +692,14 @@ export function printInvoiceDocument(
         .join("")
 
       const grandTotalCell = page.isLastPage
-        ? `<span class="price-red bold">${escapeHtml(formatAmount(sale.total))}</span>`
+        ? `<span class="total-val bold">${escapeHtml(formatAmount(sale.total))}</span>`
         : `<span class="continue-text">Continue...</span>`
 
-      const paidCell = page.isLastPage ? escapeHtml(formatAmount(sale.paid)) : ""
+      const paidCell = page.isLastPage
+        ? `<span class="paid-val">${escapeHtml(formatAmount(sale.paid))}</span>`
+        : ""
       const balanceCell = page.isLastPage
-        ? `<span class="price-red bold">${escapeHtml(formatAmount(remainingBalance))}</span>`
+        ? `<span class="debt-val bold">${escapeHtml(formatAmount(remainingBalance))}</span>`
         : ""
 
       return `<section class="invoice-page">
@@ -805,6 +844,7 @@ export function printInvoiceDocument(
         font-family: 'Moul', 'Khmer OS Muol Light', serif;
         font-size: 15px;
         line-height: 1.4;
+        color: ${escapeHtml(cfg.headerTextColor)};
       }
       .subheader {
         margin-top: 3px;
@@ -820,6 +860,7 @@ export function printInvoiceDocument(
       }
       .invoice-heading {
         text-align: center;
+        color: ${escapeHtml(cfg.headerTextColor)};
       }
       .invoice-kh {
         font-family: 'Moul', 'Khmer OS Muol Light', serif;
@@ -849,7 +890,7 @@ export function printInvoiceDocument(
         gap: 6px;
       }
       .info-box {
-        border: 1px solid #111111;
+        border: 1px solid ${escapeHtml(cfg.borderColor)};
         padding: 4px 7px;
         font-size: 10.5px;
         line-height: 1.5;
@@ -874,7 +915,9 @@ export function printInvoiceDocument(
       }
       .items-table thead th {
         height: 24px;
-        border: 1px solid #111111;
+        border: 1px solid ${escapeHtml(cfg.borderColor)};
+        background-color: ${escapeHtml(cfg.tableHeaderBgColor)};
+        color: ${escapeHtml(cfg.tableHeaderTextColor)};
         text-align: center;
         font-weight: 700;
         padding: 2px 4px;
@@ -883,8 +926,8 @@ export function printInvoiceDocument(
         height: 23px;
       }
       .items-table tbody td {
-        border-left: 1px solid #111111;
-        border-right: 1px solid #111111;
+        border-left: 1px solid ${escapeHtml(cfg.borderColor)};
+        border-right: 1px solid ${escapeHtml(cfg.borderColor)};
         padding: 1px 5px;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -894,7 +937,7 @@ export function printInvoiceDocument(
         border-bottom: 1px dotted #333333;
       }
       .items-table tbody tr.row-last td {
-        border-bottom: 1px solid #111111;
+        border-bottom: 1px solid ${escapeHtml(cfg.borderColor)};
       }
       .col-no {
         text-align: center;
@@ -910,17 +953,23 @@ export function printInvoiceDocument(
       .col-price, .col-total {
         text-align: right;
         font-variant-numeric: tabular-nums;
-        color: #b91c1c;
+        color: ${escapeHtml(cfg.priceTextColor)};
         font-weight: 500;
       }
       .col-discount {
         text-align: right;
         font-variant-numeric: tabular-nums;
-        color: #15803d;
+        color: ${escapeHtml(cfg.discountTextColor)};
         font-weight: 500;
       }
-      .price-red {
-        color: #b91c1c;
+      .total-val {
+        color: ${escapeHtml(cfg.totalTextColor)};
+      }
+      .paid-val {
+        color: ${escapeHtml(cfg.paidTextColor)};
+      }
+      .debt-val {
+        color: ${escapeHtml(cfg.debtTextColor)};
       }
       .items-table tfoot tr.summary-row {
         height: 23px;
@@ -961,13 +1010,13 @@ export function printInvoiceDocument(
         font-variant-numeric: tabular-nums;
       }
       .summary-label {
-        border: 1px solid #111111;
+        border: 1px solid ${escapeHtml(cfg.borderColor)};
         text-align: center;
         font-weight: 600;
         padding: 1px 4px;
       }
       .summary-val {
-        border: 1px solid #111111;
+        border: 1px solid ${escapeHtml(cfg.borderColor)};
         text-align: right;
         padding: 1px 6px;
         font-variant-numeric: tabular-nums;

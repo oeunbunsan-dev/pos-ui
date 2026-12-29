@@ -61,7 +61,6 @@ import {
   type SaleApiRecord,
   type SalePaymentMethod,
   saleService,
-  type SaleStatus,
 } from "@/src/shared/apis/services/sale.service"
 import { printInvoiceDocument } from "@/src/shared/features/sales/components/invoice-document"
 import { SaleReceiptDialog } from "@/src/shared/features/sales/components/sale-receipt-dialog"
@@ -166,9 +165,9 @@ function RepayInvoiceDialog({
   const remainingUsd = Math.max(0, Number(invoice?.remainingDebt ?? 0) || 0)
   const effectiveRate = invoice?.khrRate ?? (khrRate > 0 ? khrRate : 4100)
 
-  const [currency, setCurrency] = React.useState<"usd" | "khr">("usd")
+  const [currency, setCurrency] = React.useState<"usd" | "khr">("khr")
   const [amountInput, setAmountInput] = React.useState(
-    remainingUsd > 0 ? remainingUsd.toFixed(2) : ""
+    remainingUsd > 0 ? String(Math.round(remainingUsd * effectiveRate)) : ""
   )
   const [paymentMethod, setPaymentMethod] =
     React.useState<SalePaymentMethod>("cash")
@@ -498,9 +497,17 @@ export function InvoicesView() {
         const res = await saleService.listSales({
           search: debouncedSearch || undefined,
           status:
-            statusFilter === "completed" || statusFilter === "refunded"
-              ? (statusFilter as SaleStatus)
-              : undefined,
+            statusFilter === "completed" || statusFilter === "in_debt"
+              ? "completed"
+              : statusFilter === "refunded"
+                ? "refunded"
+                : undefined,
+          debtStatus:
+            statusFilter === "in_debt"
+              ? "in_debt"
+              : statusFilter === "completed"
+                ? "paid"
+                : undefined,
           from: fromDate ? new Date(`${fromDate}T00:00:00`).toISOString() : undefined,
           to: toDate ? new Date(`${toDate}T23:59:59.999`).toISOString() : undefined,
           page,
@@ -708,15 +715,24 @@ export function InvoicesView() {
               <SelectValue>
                 {statusFilter === "completed"
                   ? ip.statusCompleted
-                  : statusFilter === "refunded"
-                    ? ip.statusRefunded
-                    : ip.allStatuses}
+                  : statusFilter === "in_debt"
+                    ? isKm
+                      ? "ជំពាក់"
+                      : "In Debt"
+                    : statusFilter === "refunded"
+                      ? ip.statusRefunded
+                      : ip.allStatuses}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{ip.allStatuses}</SelectItem>
               <SelectItem value="completed">{ip.statusCompleted}</SelectItem>
-              <SelectItem value="refunded">{ip.statusRefunded}</SelectItem>
+              <SelectItem value="in_debt">
+                {isKm ? "ជំពាក់" : "In Debt"}
+              </SelectItem>
+              {SHOW_REFUND_ACTION && (
+                <SelectItem value="refunded">{ip.statusRefunded}</SelectItem>
+              )}
             </SelectContent>
           </Select>
 

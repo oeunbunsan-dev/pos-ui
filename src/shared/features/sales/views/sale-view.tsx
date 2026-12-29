@@ -348,7 +348,7 @@ export function SaleView() {
   const [openDiscountLineKey, setOpenDiscountLineKey] = React.useState<
     string | null
   >(null)
-  const [currency, setCurrency] = React.useState<SaleCurrency>("usd")
+  const [currency, setCurrency] = React.useState<SaleCurrency>("khr")
   const [amountReceivedUsd, setAmountReceivedUsd] = React.useState<string>("")
   const [amountReceivedKhr, setAmountReceivedKhr] = React.useState<string>("")
   const [completedSale, setCompletedSale] =

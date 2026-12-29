@@ -138,15 +138,19 @@ export function ItemFormDialog({
       editingItem?.units?.find((u) => u.isBaseUnit)?.unitName ||
       "pcs"
   )
+  const safeKhrRate = khrRate > 0 ? khrRate : 4100
+  const [priceCurrency, setPriceCurrency] = React.useState<"usd" | "khr">("khr")
+  const isKhrPricing = priceCurrency === "khr"
   const [costPrice, setCostPrice] = React.useState(
-    editingItem ? String(editingItem.costPrice) : "0"
+    editingItem
+      ? String(Math.round((Number(editingItem.costPrice) || 0) * safeKhrRate))
+      : "0"
   )
   const [sellingPrice, setSellingPrice] = React.useState(
-    editingItem ? String(editingItem.sellingPrice) : "0"
+    editingItem
+      ? String(Math.round((Number(editingItem.sellingPrice) || 0) * safeKhrRate))
+      : "0"
   )
-  const [priceCurrency, setPriceCurrency] = React.useState<"usd" | "khr">("usd")
-  const isKhrPricing = priceCurrency === "khr"
-  const safeKhrRate = khrRate > 0 ? khrRate : 4100
 
   const formatInputAmount = React.useCallback(
     (amount: number, currency: "usd" | "khr") => {
@@ -228,8 +232,8 @@ export function ItemFormDialog({
         unitName: u.unitName,
         conversionFactor: String(u.conversionFactor),
         barcode: u.barcode ?? "",
-        costPrice: String(u.costPrice),
-        sellingPrice: String(u.sellingPrice),
+        costPrice: String(Math.round((Number(u.costPrice) || 0) * safeKhrRate)),
+        sellingPrice: String(Math.round((Number(u.sellingPrice) || 0) * safeKhrRate)),
         isDefaultSale: u.isDefaultSale,
         isDefaultReceive: u.isDefaultReceive,
       }))

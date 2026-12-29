@@ -141,6 +141,7 @@ export interface RepaySaleInput {
 export interface SaleListParams {
   search?: string
   status?: SaleStatus
+  debtStatus?: "in_debt" | "paid"
   paymentMethod?: SalePaymentMethod
   from?: string
   to?: string

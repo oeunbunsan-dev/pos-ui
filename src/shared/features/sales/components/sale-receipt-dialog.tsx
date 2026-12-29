@@ -43,7 +43,7 @@ export function SaleReceiptDialog({
   open,
   onOpenChange,
   onNewSale,
-  currency = "usd",
+  currency = "khr",
   primaryActionLabel,
 }: SaleReceiptDialogProps) {
   const { t, khrRate, invoiceConfig } = useAppSettings()

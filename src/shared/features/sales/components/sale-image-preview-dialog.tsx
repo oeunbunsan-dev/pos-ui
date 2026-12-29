@@ -36,7 +36,7 @@ export function SaleImagePreviewDialog({
   item,
   open,
   onOpenChange,
-  currency = "usd",
+  currency = "khr",
   inCartQty = 0,
   isOutOfStock = false,
   onAddToCart,
