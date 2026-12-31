@@ -5,6 +5,8 @@ import {
   ALargeSmall,
   ArrowLeftRight,
   Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Globe,
   Loader2,
   Minus,
@@ -22,19 +24,13 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
+import { CollapsibleSettingsCard } from "@/src/shared/features/settings/components/collapsible-settings-card"
 import { InvoiceSettingsCard } from "@/src/shared/features/settings/components/invoice-settings-card"
 import {
   ENGLISH_FONT_VARS,
@@ -74,6 +70,41 @@ const SIDEBAR_ACCENT_PRESETS = [
   { name: "Violet", color: "#7c3aed" },
 ] as const
 
+type SettingsSectionId =
+  | "invoice"
+  | "exchangeRate"
+  | "sidebar"
+  | "fontSize"
+  | "display"
+  | "language"
+  | "khmerFont"
+  | "englishFont"
+  | "preview"
+
+const ALL_SECTIONS_OPEN: Record<SettingsSectionId, boolean> = {
+  invoice: true,
+  exchangeRate: true,
+  sidebar: true,
+  fontSize: true,
+  display: true,
+  language: true,
+  khmerFont: true,
+  englishFont: true,
+  preview: true,
+}
+
+const ALL_SECTIONS_CLOSED: Record<SettingsSectionId, boolean> = {
+  invoice: false,
+  exchangeRate: false,
+  sidebar: false,
+  fontSize: false,
+  display: false,
+  language: false,
+  khmerFont: false,
+  englishFont: false,
+  preview: false,
+}
+
 function extractSliderNumber(value: number | readonly number[]): number {
   return Array.isArray(value) ? (value[0] ?? 0) : (value as number)
 }
@@ -88,6 +119,7 @@ export function StoreSettingsView() {
     sidebarAccentColor,
     showSidebarFlower,
     sidebarFlowerOpacity,
+    showDashboardCardDragon,
     minFontSize,
     fontSize,
     maxFontSize,
@@ -103,6 +135,7 @@ export function StoreSettingsView() {
     setSidebarAccentColor,
     setShowSidebarFlower,
     setSidebarFlowerOpacity,
+    setShowDashboardCardDragon,
     setMinFontSize,
     setFontSize,
     setMaxFontSize,
@@ -118,6 +151,24 @@ export function StoreSettingsView() {
   const [isSyncingRate, setIsSyncingRate] = React.useState(false)
   const [isSavingRate, setIsSavingRate] = React.useState(false)
   const [rateError, setRateError] = React.useState("")
+  const [openSections, setOpenSections] =
+    React.useState<Record<SettingsSectionId, boolean>>(ALL_SECTIONS_OPEN)
+
+  const areAnySectionsOpen = React.useMemo(
+    () => Object.values(openSections).some(Boolean),
+    [openSections]
+  )
+
+  const setSectionOpen = React.useCallback(
+    (section: SettingsSectionId, open: boolean) => {
+      setOpenSections((prev) => ({ ...prev, [section]: open }))
+    },
+    []
+  )
+
+  const toggleAllSections = React.useCallback(() => {
+    setOpenSections(areAnySectionsOpen ? ALL_SECTIONS_CLOSED : ALL_SECTIONS_OPEN)
+  }, [areAnySectionsOpen])
   const manualRateInputRef = React.useRef<HTMLInputElement | null>(null)
   const manualRateInput = manualRateDraft ?? String(khrRate)
 
@@ -199,6 +250,8 @@ export function StoreSettingsView() {
     sidebarAccentColor === DEFAULT_STORE_SETTINGS.sidebarAccentColor &&
     showSidebarFlower === DEFAULT_STORE_SETTINGS.showSidebarFlower &&
     sidebarFlowerOpacity === DEFAULT_STORE_SETTINGS.sidebarFlowerOpacity &&
+    showDashboardCardDragon ===
+      DEFAULT_STORE_SETTINGS.showDashboardCardDragon &&
     minFontSize === DEFAULT_STORE_SETTINGS.minFontSize &&
     fontSize === DEFAULT_STORE_SETTINGS.fontSize &&
     maxFontSize === DEFAULT_STORE_SETTINGS.maxFontSize &&
@@ -325,7 +378,7 @@ export function StoreSettingsView() {
           <p className="text-sm text-muted-foreground">{t.settings.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge
             variant="secondary"
             className="h-7 gap-1.5 rounded-full bg-emerald-500/10 px-3 text-xs font-medium text-emerald-700 dark:text-emerald-300"
@@ -333,6 +386,25 @@ export function StoreSettingsView() {
             <Check className="size-3.5" />
             {t.common.savedChanges}
           </Badge>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={toggleAllSections}
+          >
+            {areAnySectionsOpen ? (
+              <ChevronsDownUp className="size-3.5" />
+            ) : (
+              <ChevronsUpDown className="size-3.5" />
+            )}
+            {areAnySectionsOpen
+              ? locale === "km"
+                ? "បង្រួមទាំងអស់"
+                : "Collapse All"
+              : locale === "km"
+                ? "ពង្រីកទាំងអស់"
+                : "Expand All"}
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -346,45 +418,43 @@ export function StoreSettingsView() {
       </div>
 
       {/* Invoice Header & Footer Card */}
-      <InvoiceSettingsCard />
+      <InvoiceSettingsCard
+        open={openSections.invoice}
+        onOpenChange={(open) => setSectionOpen("invoice", open)}
+      />
 
       {/* Exchange Rate (USD -> KHR) Card */}
-      <Card className="shadow-xs">
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/15 dark:text-emerald-400">
-                <ArrowLeftRight className="size-4.5" />
-              </div>
-              <div>
-                <CardTitle className="text-base">
-                  {t.settings.exchangeRate.cardTitle}
-                </CardTitle>
-                <CardDescription>
-                  {t.settings.exchangeRate.cardDesc}
-                </CardDescription>
-              </div>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isSyncingRate || isSavingRate}
-              onClick={() => void handleSyncExchangeRate()}
-              className="shrink-0 gap-1.5"
-            >
-              <RefreshCw
-                className={`size-3.5 ${isSyncingRate ? "animate-spin" : ""}`}
-              />
-              <span>
-                {isSyncingRate
-                  ? t.settings.exchangeRate.syncingButton
-                  : t.settings.exchangeRate.syncButton}
-              </span>
-            </Button>
+      <CollapsibleSettingsCard
+        open={openSections.exchangeRate}
+        onOpenChange={(open) => setSectionOpen("exchangeRate", open)}
+        icon={
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/15 dark:text-emerald-400">
+            <ArrowLeftRight className="size-4.5" />
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
+        }
+        title={t.settings.exchangeRate.cardTitle}
+        description={t.settings.exchangeRate.cardDesc}
+        headerAction={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isSyncingRate || isSavingRate}
+            onClick={() => void handleSyncExchangeRate()}
+            className="shrink-0 gap-1.5"
+          >
+            <RefreshCw
+              className={`size-3.5 ${isSyncingRate ? "animate-spin" : ""}`}
+            />
+            <span>
+              {isSyncingRate
+                ? t.settings.exchangeRate.syncingButton
+                : t.settings.exchangeRate.syncButton}
+            </span>
+          </Button>
+        }
+        contentClassName="space-y-4"
+      >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3">
             <div className="space-y-0.5">
               <p className="text-xs font-medium text-muted-foreground">
@@ -493,27 +563,21 @@ export function StoreSettingsView() {
               </Button>
             ))}
           </div>
-        </CardContent>
-      </Card>
+      </CollapsibleSettingsCard>
 
       {/* Sidebar Customization Card */}
-      <Card className="shadow-xs">
-        <CardHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 ring-1 ring-indigo-500/15 dark:text-indigo-400">
-              <Palette className="size-4.5" />
-            </div>
-            <div>
-              <CardTitle className="text-base">
-                {t.settings.appearance.sidebarCardTitle}
-              </CardTitle>
-              <CardDescription>
-                {t.settings.appearance.sidebarCardDesc}
-              </CardDescription>
-            </div>
+      <CollapsibleSettingsCard
+        open={openSections.sidebar}
+        onOpenChange={(open) => setSectionOpen("sidebar", open)}
+        icon={
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 ring-1 ring-indigo-500/15 dark:text-indigo-400">
+            <Palette className="size-4.5" />
           </div>
-        </CardHeader>
-        <CardContent className="space-y-6">
+        }
+        title={t.settings.appearance.sidebarCardTitle}
+        description={t.settings.appearance.sidebarCardDesc}
+        contentClassName="space-y-6"
+      >
           {/* Sidebar Background Color */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -670,34 +734,31 @@ export function StoreSettingsView() {
               )}
             </div>
           </div>
-        </CardContent>
-      </Card>
+      </CollapsibleSettingsCard>
 
       {/* Font Size & Theme Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         {/* Font Size & Scale Card */}
-        <Card className="shadow-xs">
-          <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 ring-1 ring-sky-500/15 dark:text-sky-400">
-                  <ALargeSmall className="size-4.5" />
-                </div>
-                <div>
-                  <CardTitle className="text-base">
-                    {t.settings.appearance.fontSizeCardTitle}
-                  </CardTitle>
-                  <CardDescription>
-                    {t.settings.appearance.fontSizeCardDesc}
-                  </CardDescription>
-                </div>
-              </div>
-              <Badge variant="outline" className="shrink-0 font-mono text-xs tabular-nums">
-                {effectiveFontSize}px
-              </Badge>
+        <CollapsibleSettingsCard
+          open={openSections.fontSize}
+          onOpenChange={(open) => setSectionOpen("fontSize", open)}
+          icon={
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 ring-1 ring-sky-500/15 dark:text-sky-400">
+              <ALargeSmall className="size-4.5" />
             </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
+          }
+          title={t.settings.appearance.fontSizeCardTitle}
+          description={t.settings.appearance.fontSizeCardDesc}
+          headerAction={
+            <Badge
+              variant="outline"
+              className="shrink-0 font-mono text-xs tabular-nums"
+            >
+              {effectiveFontSize}px
+            </Badge>
+          }
+          contentClassName="space-y-5"
+        >
             {/* Quick Size Presets */}
             <div className="grid grid-cols-4 gap-2">
               {fontSizePresets.map((preset) => {
@@ -832,27 +893,21 @@ export function StoreSettingsView() {
                 </div>
               </div>
             </div>
-          </CardContent>
-        </Card>
+        </CollapsibleSettingsCard>
 
         {/* Theme & Interface Style Card */}
-        <Card className="shadow-xs">
-          <CardHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 ring-1 ring-rose-500/15 dark:text-rose-400">
-                <Paintbrush className="size-4.5" />
-              </div>
-              <div>
-                <CardTitle className="text-base">
-                  {t.settings.appearance.displayCardTitle}
-                </CardTitle>
-                <CardDescription>
-                  {t.settings.appearance.displayCardDesc}
-                </CardDescription>
-              </div>
+        <CollapsibleSettingsCard
+          open={openSections.display}
+          onOpenChange={(open) => setSectionOpen("display", open)}
+          icon={
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 ring-1 ring-rose-500/15 dark:text-rose-400">
+              <Paintbrush className="size-4.5" />
             </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
+          }
+          title={t.settings.appearance.displayCardTitle}
+          description={t.settings.appearance.displayCardDesc}
+          contentClassName="space-y-5"
+        >
             {/* Color Theme Mode */}
             <div className="space-y-2.5">
               <Label className="text-sm font-medium text-foreground">
@@ -915,26 +970,43 @@ export function StoreSettingsView() {
                 })}
               </div>
             </div>
-          </CardContent>
-        </Card>
+
+            <Separator />
+
+            {/* Dashboard Card Dragon Ornament Toggle */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <Label
+                  htmlFor="dashboard-card-dragon-toggle"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t.settings.appearance.dashboardCardDragonLabel}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t.settings.appearance.dashboardCardDragonDesc}
+                </p>
+              </div>
+              <Switch
+                id="dashboard-card-dragon-toggle"
+                checked={showDashboardCardDragon}
+                onCheckedChange={setShowDashboardCardDragon}
+              />
+            </div>
+        </CollapsibleSettingsCard>
       </div>
 
       {/* Language (i18n) Card */}
-      <Card className="shadow-xs">
-        <CardHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 ring-1 ring-blue-500/15">
-              <Globe className="size-4.5" />
-            </div>
-            <div>
-              <CardTitle className="text-base">
-                {t.settings.languageCardTitle}
-              </CardTitle>
-              <CardDescription>{t.settings.languageCardDesc}</CardDescription>
-            </div>
+      <CollapsibleSettingsCard
+        open={openSections.language}
+        onOpenChange={(open) => setSectionOpen("language", open)}
+        icon={
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 ring-1 ring-blue-500/15">
+            <Globe className="size-4.5" />
           </div>
-        </CardHeader>
-        <CardContent>
+        }
+        title={t.settings.languageCardTitle}
+        description={t.settings.languageCardDesc}
+      >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {languageOptions.map((option) => {
               const selected = locale === option.id
@@ -986,27 +1058,23 @@ export function StoreSettingsView() {
               )
             })}
           </div>
-        </CardContent>
-      </Card>
+      </CollapsibleSettingsCard>
 
       {/* Font Customization Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         {/* Khmer Fonts */}
-        <Card className="shadow-xs">
-          <CardHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 ring-1 ring-violet-500/15">
-                <Type className="size-4.5" />
-              </div>
-              <div>
-                <CardTitle className="text-base">
-                  {t.settings.khmerFontTitle}
-                </CardTitle>
-                <CardDescription>{t.settings.khmerFontDesc}</CardDescription>
-              </div>
+        <CollapsibleSettingsCard
+          open={openSections.khmerFont}
+          onOpenChange={(open) => setSectionOpen("khmerFont", open)}
+          icon={
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 ring-1 ring-violet-500/15">
+              <Type className="size-4.5" />
             </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
+          }
+          title={t.settings.khmerFontTitle}
+          description={t.settings.khmerFontDesc}
+          contentClassName="space-y-3"
+        >
             {khmerFontOptions.map((font) => {
               const selected = khmerFont === font.id
               return (
@@ -1057,25 +1125,21 @@ export function StoreSettingsView() {
                 </button>
               )
             })}
-          </CardContent>
-        </Card>
+        </CollapsibleSettingsCard>
 
         {/* English Fonts */}
-        <Card className="shadow-xs">
-          <CardHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/15">
-                <Type className="size-4.5" />
-              </div>
-              <div>
-                <CardTitle className="text-base">
-                  {t.settings.englishFontTitle}
-                </CardTitle>
-                <CardDescription>{t.settings.englishFontDesc}</CardDescription>
-              </div>
+        <CollapsibleSettingsCard
+          open={openSections.englishFont}
+          onOpenChange={(open) => setSectionOpen("englishFont", open)}
+          icon={
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/15">
+              <Type className="size-4.5" />
             </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
+          }
+          title={t.settings.englishFontTitle}
+          description={t.settings.englishFontDesc}
+          contentClassName="space-y-3"
+        >
             {englishFontOptions.map((font) => {
               const selected = englishFont === font.id
               return (
@@ -1126,26 +1190,21 @@ export function StoreSettingsView() {
                 </button>
               )
             })}
-          </CardContent>
-        </Card>
+        </CollapsibleSettingsCard>
       </div>
 
       {/* Live Preview Card */}
-      <Card className="shadow-xs">
-        <CardHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 ring-1 ring-amber-500/15">
-              <Sparkles className="size-4.5" />
-            </div>
-            <div>
-              <CardTitle className="text-base">
-                {t.settings.previewTitle}
-              </CardTitle>
-              <CardDescription>{t.settings.previewDesc}</CardDescription>
-            </div>
+      <CollapsibleSettingsCard
+        open={openSections.preview}
+        onOpenChange={(open) => setSectionOpen("preview", open)}
+        icon={
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 ring-1 ring-amber-500/15">
+            <Sparkles className="size-4.5" />
           </div>
-        </CardHeader>
-        <CardContent>
+        }
+        title={t.settings.previewTitle}
+        description={t.settings.previewDesc}
+      >
           <div className="rounded-xl border bg-muted/30 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-lg font-semibold text-foreground">
@@ -1168,8 +1227,7 @@ export function StoreSettingsView() {
               </span>
             </div>
           </div>
-        </CardContent>
-      </Card>
+      </CollapsibleSettingsCard>
     </div>
   )
 }

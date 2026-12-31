@@ -27,6 +27,7 @@ export interface TranslationDictionary {
     roles: string
     menuConfig: string
     backup: string
+    dbSchema: string
     auditLogs: string
     settings: string
     logout: string
@@ -46,6 +47,7 @@ export interface TranslationDictionary {
     roles: string
     menuConfig: string
     backup: string
+    dbSchema: string
     auditLogs: string
   }
   header: {
@@ -162,6 +164,8 @@ export interface TranslationDictionary {
       sidebarFlowerLabel: string
       sidebarFlowerDesc: string
       flowerOpacityLabel: string
+      dashboardCardDragonLabel: string
+      dashboardCardDragonDesc: string
       fontSizeCardTitle: string
       fontSizeCardDesc: string
       baseFontSizeLabel: string
@@ -938,6 +942,73 @@ export interface TranslationDictionary {
     emptyTitle: string
     emptyDesc: string
     loadErrorTitle: string
+  }
+  dbSchemaPage: {
+    title: string
+    subtitle: string
+    breadcrumbParent: string
+    breadcrumbCurrent: string
+    liveBadge: string
+    snapshotBadge: string
+    refresh: string
+    searchPlaceholder: string
+    domainAll: string
+    domainSales: string
+    domainCatalog: string
+    domainProcurement: string
+    domainSystem: string
+    domainLegacy: string
+    showLegacy: string
+    tabDiagram: string
+    tabRelations: string
+    tabEnums: string
+    statTables: string
+    statRelations: string
+    statColumns: string
+    statEnums: string
+    statRows: string
+    zoomIn: string
+    zoomOut: string
+    fitView: string
+    resetLayout: string
+    compactCards: string
+    copyMermaid: string
+    copiedMermaidTitle: string
+    copiedMermaidDesc: string
+    exportJson: string
+    dragHint: string
+    inspectorEmptyTitle: string
+    inspectorEmptyDesc: string
+    columnsTitle: string
+    outgoingTitle: string
+    incomingTitle: string
+    indexesTitle: string
+    noRelations: string
+    noIndexes: string
+    rowsLabel: string
+    sourceCol: string
+    targetCol: string
+    onDeleteCol: string
+    cardinalityCol: string
+    constraintCol: string
+    nullableLabel: string
+    requiredLabel: string
+    enumValuesLabel: string
+    loadErrorTitle: string
+    truncateButton: string
+    truncateDialogTitle: string
+    truncateDialogDesc: string
+    truncatePreservedLabel: string
+    truncateTablesLabel: string
+    truncateCodePrompt: string
+    truncateCodePlaceholder: string
+    truncateRegenerateCode: string
+    truncateCancelButton: string
+    truncateConfirmButton: string
+    truncateWorkingButton: string
+    truncateSuccessTitle: string
+    truncateSuccessDesc: string
+    truncateErrorTitle: string
   }
   errorBoundary: {
     title: string

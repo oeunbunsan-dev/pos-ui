@@ -60,6 +60,25 @@ import { getApiErrorMessage } from "@/src/shared/utils/api-error"
 
 export const PROFILE_UPDATED_EVENT = "pos-profile-updated"
 
+function NagaOrnament({ className }: { className: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none select-none transition-all duration-300 ${className}`}
+      style={{
+        WebkitMaskImage: 'url("/images/profile-naga.png")',
+        maskImage: 'url("/images/profile-naga.png")',
+        WebkitMaskSize: "contain",
+        maskSize: "contain",
+        WebkitMaskRepeat: "no-repeat",
+        maskRepeat: "no-repeat",
+        WebkitMaskPosition: "bottom right",
+        maskPosition: "bottom right",
+      }}
+    />
+  )
+}
+
 interface ProfileFormState {
   name: string
   username: string
@@ -317,8 +336,13 @@ export function ProfileView() {
       </div>
 
       {/* Profile Summary Hero Card */}
-      <Card className="shadow-xs">
-        <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="group relative overflow-hidden py-0 shadow-xs transition-shadow duration-200 hover:shadow-md">
+        <div
+          className="h-1 w-full bg-gradient-to-r from-blue-500 via-sky-400 to-indigo-500"
+          aria-hidden="true"
+        />
+        <NagaOrnament className="absolute -right-1 -bottom-5 z-0 h-44 w-32 bg-blue-500/18 group-hover:scale-105 group-hover:bg-blue-500/25 dark:bg-blue-400/18 dark:group-hover:bg-blue-400/25" />
+        <CardContent className="relative z-10 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
             {avatarPreviewUrl ? (
               <button
@@ -712,8 +736,9 @@ export function ProfileView() {
           </Card>
 
           {/* Security & Password Card */}
-          <Card className="shadow-xs">
-            <CardHeader>
+          <Card className="group relative overflow-hidden shadow-xs">
+            <NagaOrnament className="absolute -right-1 -bottom-4 z-0 h-40 w-28 bg-amber-500/15 group-hover:scale-105 group-hover:bg-amber-500/22 dark:bg-amber-400/15 dark:group-hover:bg-amber-400/22" />
+            <CardHeader className="relative z-10">
               <div className="flex items-center gap-2.5">
                 <div className="flex size-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 ring-1 ring-amber-500/15 dark:text-amber-400">
                   <KeyRound className="size-4.5" />
@@ -727,7 +752,7 @@ export function ProfileView() {
               </div>
             </CardHeader>
 
-            <form onSubmit={handleUpdatePassword}>
+            <form onSubmit={handleUpdatePassword} className="relative z-10">
               <CardContent className="space-y-4">
                 {passwordError && (
                   <Alert variant="destructive" className="bg-destructive/5">
@@ -827,8 +852,13 @@ export function ProfileView() {
 
         {/* Right Column: Account & Access */}
         <div className="flex flex-col gap-6">
-          <Card className="shadow-xs">
-            <CardHeader>
+          <Card className="group relative overflow-hidden py-0 shadow-xs">
+            <div
+              className="h-1 w-full bg-gradient-to-r from-emerald-500 to-teal-400"
+              aria-hidden="true"
+            />
+            <NagaOrnament className="absolute -right-2 -bottom-4 z-0 h-56 w-40 bg-emerald-500/16 group-hover:scale-105 group-hover:bg-emerald-500/24 dark:bg-emerald-400/16 dark:group-hover:bg-emerald-400/24" />
+            <CardHeader className="relative z-10 pt-6">
               <div className="flex items-center gap-2.5">
                 <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/15 dark:text-emerald-400">
                   <ShieldCheck className="size-4.5" />
@@ -842,7 +872,7 @@ export function ProfileView() {
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-4">
+            <CardContent className="relative z-10 space-y-4 pb-6">
               <div className="space-y-2.5 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">

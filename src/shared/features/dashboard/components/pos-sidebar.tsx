@@ -179,7 +179,8 @@ export function PosSidebar() {
         if (
           item.id === "roles" ||
           item.id === "menuConfig" ||
-          item.id === "backup"
+          item.id === "backup" ||
+          item.id === "dbSchema"
         ) {
           return false
         }

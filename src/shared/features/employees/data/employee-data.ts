@@ -41,56 +41,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
   cashier: ["sales", "customers"],
 }
 
-export const INITIAL_EMPLOYEES: Employee[] = [
-  {
-    id: "emp-1",
-    personId: 1,
-    name: "SMALL Operation",
-    username: "admin",
-    email: "admin@pos.local",
-    phoneNumber: "012888001",
-    role: "admin",
-    location: "Phnom Penh",
-    active: true,
-    permissions: [...ALL_PERMISSIONS],
-  },
-  {
-    id: "emp-3",
-    personId: 3,
-    name: "Dara Pisey",
-    username: "pisey.cashier",
-    email: "pisey@pos.local",
-    phoneNumber: "077223344",
-    role: "cashier",
-    location: "Phnom Penh",
-    active: true,
-    permissions: ["sales", "customers"],
-  },
-  {
-    id: "emp-5",
-    personId: 5,
-    name: "Sreynich Heng",
-    username: "sreynich",
-    email: "sreynich@pos.local",
-    phoneNumber: "089112299",
-    role: "cashier",
-    location: "Siem Reap",
-    active: true,
-    permissions: ["sales", "customers"],
-  },
-  {
-    id: "emp-6",
-    personId: 6,
-    name: "កញ្ញា ម៉ាលី",
-    username: "maly.pos",
-    email: "maly@pos.local",
-    phoneNumber: "016778800",
-    role: "cashier",
-    location: "Battambang",
-    active: false,
-    permissions: ["sales", "customers"],
-  },
-]
+export const INITIAL_EMPLOYEES: Employee[] = []
 
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)

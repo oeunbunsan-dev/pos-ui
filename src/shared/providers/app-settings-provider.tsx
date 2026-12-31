@@ -53,6 +53,7 @@ export interface StoreSettingsState {
   sidebarAccentColor: string
   showSidebarFlower: boolean
   sidebarFlowerOpacity: number
+  showDashboardCardDragon: boolean
   minFontSize: number
   fontSize: number
   maxFontSize: number
@@ -72,6 +73,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettingsState = {
   sidebarAccentColor: "#2563eb",
   showSidebarFlower: true,
   sidebarFlowerOpacity: 25,
+  showDashboardCardDragon: true,
   minFontSize: 12,
   fontSize: 16,
   maxFontSize: 20,
@@ -94,6 +96,7 @@ interface AppSettingsContextValue extends StoreSettingsState {
   setSidebarAccentColor: (color: string) => void
   setShowSidebarFlower: (show: boolean) => void
   setSidebarFlowerOpacity: (opacity: number) => void
+  setShowDashboardCardDragon: (show: boolean) => void
   setMinFontSize: (size: number) => void
   setFontSize: (size: number) => void
   setMaxFontSize: (size: number) => void
@@ -218,6 +221,10 @@ function parseSettings(raw: string): StoreSettingsState {
       0,
       60
     )
+    const showDashboardCardDragon =
+      typeof parsed.showDashboardCardDragon === "boolean"
+        ? parsed.showDashboardCardDragon
+        : DEFAULT_STORE_SETTINGS.showDashboardCardDragon
 
     const minFontSize = clampNumber(
       parsed.minFontSize,
@@ -271,6 +278,7 @@ function parseSettings(raw: string): StoreSettingsState {
       sidebarAccentColor,
       showSidebarFlower,
       sidebarFlowerOpacity,
+      showDashboardCardDragon,
       minFontSize,
       fontSize,
       maxFontSize,
@@ -439,6 +447,13 @@ export function AppSettingsProvider({
         ...settings,
         sidebarFlowerOpacity: clampNumber(sidebarFlowerOpacity, 25, 0, 60),
       })
+    },
+    [settings]
+  )
+
+  const setShowDashboardCardDragon = React.useCallback(
+    (showDashboardCardDragon: boolean) => {
+      writeSettings({ ...settings, showDashboardCardDragon })
     },
     [settings]
   )
@@ -646,6 +661,7 @@ export function AppSettingsProvider({
       setSidebarAccentColor,
       setShowSidebarFlower,
       setSidebarFlowerOpacity,
+      setShowDashboardCardDragon,
       setMinFontSize,
       setFontSize,
       setMaxFontSize,
@@ -666,6 +682,7 @@ export function AppSettingsProvider({
       setSidebarAccentColor,
       setShowSidebarFlower,
       setSidebarFlowerOpacity,
+      setShowDashboardCardDragon,
       setMinFontSize,
       setFontSize,
       setMaxFontSize,

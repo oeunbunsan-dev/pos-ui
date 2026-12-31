@@ -14,13 +14,6 @@ import {
 
 import { Button } from "@/components/ui/button"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -33,6 +26,7 @@ import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
+import { CollapsibleSettingsCard } from "@/src/shared/features/settings/components/collapsible-settings-card"
 import {
   DEFAULT_INVOICE_CONFIG,
   type InvoiceConfig,
@@ -107,7 +101,13 @@ const SAMPLE_PREVIEW_SALE: CompletedSale = {
   ],
 }
 
-export function InvoiceSettingsCard() {
+export function InvoiceSettingsCard({
+  open,
+  onOpenChange,
+}: {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+} = {}) {
   const { locale, khrRate, invoiceConfig, saveInvoiceConfig } = useAppSettings()
   const isKm = locale === "km"
 
@@ -177,78 +177,75 @@ export function InvoiceSettingsCard() {
 
   return (
     <>
-      <Card className="shadow-xs">
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 ring-1 ring-blue-500/20">
-                <FileText className="size-5" />
-              </div>
-              <div className="space-y-0.5">
-                <CardTitle className="text-base">
-                  {isKm
-                    ? "ការកំណត់ក្បាល និងបាតវិក្កយបត្រ"
-                    : "Invoice Header & Footer"}
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  {isKm
-                    ? "កែសម្រួលឈ្មោះហាង អាសយដ្ឋាន លេខទូរសព្ទ ព័ត៌មានធនាគារ/QR និងហត្ថលេខាលើវិក្កយបត្រ"
-                    : "Customize shop title, address, phone numbers, bank/QR payment details, footer note, and signature labels on printed invoices."}
-                </CardDescription>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPreviewOpen(true)}
-                className="gap-1.5"
-              >
-                <Eye className="size-3.5" />
-                <span>{isKm ? "មើលវិក្កយបត្រ" : "Preview"}</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isSaving}
-                onClick={handleResetDefaults}
-                className="gap-1.5"
-              >
-                <RotateCcw className="size-3.5" />
-                <span>{isKm ? "លំនាំដើម" : "Defaults"}</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={isSaving || !isDirty}
-                onClick={() => void handleSave()}
-                className="gap-1.5 bg-blue-600 text-white hover:bg-blue-700"
-              >
-                {isSaving ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : isDirty ? (
-                  <Save className="size-3.5" />
-                ) : (
-                  <Check className="size-3.5" />
-                )}
-                <span>
-                  {isKm
-                    ? isDirty
-                      ? "រក្សាទុក"
-                      : "បានរក្សាទុក"
-                    : isDirty
-                      ? "Save Invoice"
-                      : "Saved"}
-                </span>
-              </Button>
-            </div>
+      <CollapsibleSettingsCard
+        open={open}
+        onOpenChange={onOpenChange}
+        icon={
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 ring-1 ring-blue-500/20">
+            <FileText className="size-5" />
           </div>
-        </CardHeader>
-
-        <CardContent className="space-y-6">
+        }
+        title={
+          isKm
+            ? "ការកំណត់ក្បាល និងបាតវិក្កយបត្រ"
+            : "Invoice Header & Footer"
+        }
+        description={
+          isKm
+            ? "កែសម្រួលឈ្មោះហាង អាសយដ្ឋាន លេខទូរសព្ទ ព័ត៌មានធនាគារ/QR និងហត្ថលេខាលើវិក្កយបត្រ"
+            : "Customize shop title, address, phone numbers, bank/QR payment details, footer note, and signature labels on printed invoices."
+        }
+        headerAction={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPreviewOpen(true)}
+              className="gap-1.5"
+            >
+              <Eye className="size-3.5" />
+              <span>{isKm ? "មើលវិក្កយបត្រ" : "Preview"}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={handleResetDefaults}
+              className="gap-1.5"
+            >
+              <RotateCcw className="size-3.5" />
+              <span>{isKm ? "លំនាំដើម" : "Defaults"}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSaving || !isDirty}
+              onClick={() => void handleSave()}
+              className="gap-1.5 bg-blue-600 text-white hover:bg-blue-700"
+            >
+              {isSaving ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : isDirty ? (
+                <Save className="size-3.5" />
+              ) : (
+                <Check className="size-3.5" />
+              )}
+              <span>
+                {isKm
+                  ? isDirty
+                    ? "រក្សាទុក"
+                    : "បានរក្សាទុក"
+                  : isDirty
+                    ? "Save Invoice"
+                    : "Saved"}
+              </span>
+            </Button>
+          </>
+        }
+        contentClassName="space-y-6"
+      >
           {/* Section 1: Header */}
           <div className="space-y-3">
             <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
@@ -657,8 +654,7 @@ export function InvoiceSettingsCard() {
               })}
             </div>
           </div>
-        </CardContent>
-      </Card>
+      </CollapsibleSettingsCard>
 
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
         <DialogContent className="flex max-h-[92vh] flex-col overflow-hidden sm:max-w-[700px]">

@@ -8,6 +8,7 @@ import {
   Gauge,
   IdCard,
   ListOrdered,
+  Network,
   Package,
   ReceiptText,
   Ruler,
@@ -35,6 +36,7 @@ export type NavSectionId =
   | "roles"
   | "menuConfig"
   | "backup"
+  | "dbSchema"
   | "auditLogs"
 
 export interface NavItem {
@@ -165,6 +167,15 @@ export const NAV_ITEMS: NavItem[] = [
     permissionModule: "roles",
   },
   {
+    id: "dbSchema",
+    label: "DB Relationships",
+    href: "/db-schema",
+    description: "Visualize pos-api PostgreSQL tables, foreign keys, and ER relationships",
+    icon: Network,
+    adminOnly: true,
+    permissionModule: "roles",
+  },
+  {
     id: "auditLogs",
     label: "Audit Logs",
     href: "/audit-logs",
@@ -190,8 +201,8 @@ export const KPI_STATS: StatCardItem[] = [
   {
     id: "total-sales",
     label: "Total Sales",
-    value: "970",
-    trend: "+12.4%",
+    value: "0",
+    trend: "0%",
     trendPositive: true,
     sublabel: "vs last month",
     icon: ShoppingCart,
@@ -200,8 +211,8 @@ export const KPI_STATS: StatCardItem[] = [
   {
     id: "total-customers",
     label: "Total Customers",
-    value: "80",
-    trend: "+6.2%",
+    value: "0",
+    trend: "0%",
     trendPositive: true,
     sublabel: "active accounts",
     icon: Users,
@@ -210,8 +221,8 @@ export const KPI_STATS: StatCardItem[] = [
   {
     id: "total-items",
     label: "Total Items",
-    value: "38",
-    trend: "+3 new",
+    value: "0",
+    trend: "+0 new",
     trendPositive: true,
     sublabel: "in catalog",
     icon: Package,
@@ -220,7 +231,7 @@ export const KPI_STATS: StatCardItem[] = [
   {
     id: "total-item-kits",
     label: "Total Item Kits",
-    value: "11",
+    value: "0",
     trend: "Active",
     trendPositive: true,
     sublabel: "bundle packages",
@@ -280,32 +291,32 @@ export interface SalesPoint {
 }
 
 export const MONTHLY_SALES_DATA: SalesPoint[] = [
-  { label: "01", sales: 4250, orders: 42 },
-  { label: "02", sales: 3180, orders: 31 },
-  { label: "03", sales: 820, orders: 11 },
-  { label: "04", sales: 30450, orders: 248 },
-  { label: "05", sales: 640, orders: 9 },
-  { label: "06", sales: 520, orders: 7 },
-  { label: "09", sales: 910, orders: 13 },
-  { label: "10", sales: 760, orders: 10 },
-  { label: "11", sales: 680, orders: 8 },
-  { label: "12", sales: 590, orders: 8 },
-  { label: "16", sales: 740, orders: 11 },
-  { label: "17", sales: 810, orders: 12 },
-  { label: "18", sales: 1120, orders: 15 },
-  { label: "19", sales: 630, orders: 9 },
-  { label: "23", sales: 890, orders: 12 },
-  { label: "24", sales: 710, orders: 10 },
+  { label: "01", sales: 0, orders: 0 },
+  { label: "02", sales: 0, orders: 0 },
+  { label: "03", sales: 0, orders: 0 },
+  { label: "04", sales: 0, orders: 0 },
+  { label: "05", sales: 0, orders: 0 },
+  { label: "06", sales: 0, orders: 0 },
+  { label: "09", sales: 0, orders: 0 },
+  { label: "10", sales: 0, orders: 0 },
+  { label: "11", sales: 0, orders: 0 },
+  { label: "12", sales: 0, orders: 0 },
+  { label: "16", sales: 0, orders: 0 },
+  { label: "17", sales: 0, orders: 0 },
+  { label: "18", sales: 0, orders: 0 },
+  { label: "19", sales: 0, orders: 0 },
+  { label: "23", sales: 0, orders: 0 },
+  { label: "24", sales: 0, orders: 0 },
 ]
 
 export const WEEKLY_SALES_DATA: SalesPoint[] = [
-  { label: "Mon", sales: 4820, orders: 54 },
-  { label: "Tue", sales: 6340, orders: 71 },
-  { label: "Wed", sales: 5190, orders: 60 },
-  { label: "Thu", sales: 12480, orders: 132 },
-  { label: "Fri", sales: 9850, orders: 108 },
-  { label: "Sat", sales: 14210, orders: 156 },
-  { label: "Sun", sales: 7430, orders: 82 },
+  { label: "Mon", sales: 0, orders: 0 },
+  { label: "Tue", sales: 0, orders: 0 },
+  { label: "Wed", sales: 0, orders: 0 },
+  { label: "Thu", sales: 0, orders: 0 },
+  { label: "Fri", sales: 0, orders: 0 },
+  { label: "Sat", sales: 0, orders: 0 },
+  { label: "Sun", sales: 0, orders: 0 },
 ]
 
 export interface LanguageOption {
