@@ -8,7 +8,9 @@ import {
 } from "@/src/shared/apis/services/settings.service"
 import { resolveImageUrl } from "@/src/shared/apis/services/upload.service"
 import {
+  computeCartLineKhrPricing,
   computeCartLinePricing,
+  computeCartTotalsKhr,
   toKhrAmount,
   type CartLine,
   type CompletedSale,
@@ -34,10 +36,15 @@ export function formatInvoiceUsd(amount: number): string {
   })}`
 }
 
+export function formatInvoiceKhrAmount(khrAmount: number): string {
+  const safe = Number.isFinite(khrAmount) ? Math.round(khrAmount) : 0
+  return `៛ ${safe.toLocaleString("en-US")}`
+}
+
 export function formatInvoiceKhr(usdAmount: number, khrRate: number): string {
   const safe = Number.isFinite(usdAmount) ? usdAmount : 0
   const riel = toKhrAmount(safe, khrRate)
-  return `៛ ${riel.toLocaleString("en-US")}`
+  return formatInvoiceKhrAmount(riel)
 }
 
 export function formatInvoiceAmount(
@@ -59,6 +66,10 @@ export function formatInvoiceLineDiscount(
   if (discountAmount <= 0) return ""
   if (line.discountType !== "amount" && (line.discountValue ?? 0) > 0) {
     return `-${Number((line.discountValue ?? 0).toFixed(2))}%`
+  }
+  if (currency === "khr") {
+    const { discountAmountKhr } = computeCartLineKhrPricing(line, khrRate)
+    return `-${formatInvoiceKhrAmount(discountAmountKhr)}`
   }
   return `-${formatInvoiceAmount(discountAmount, currency, khrRate)}`
 }
@@ -263,6 +274,11 @@ export function InvoicePageSheet({
 }: InvoicePageSheetProps) {
   const formatAmount = (amount: number) =>
     formatInvoiceAmount(amount, currency, khrRate)
+  const isKhr = currency === "khr"
+  const invoiceTotalKhr =
+    sale.lines.length > 0
+      ? computeCartTotalsKhr(sale.lines, khrRate, sale.discountPercent).totalKhr
+      : toKhrAmount(sale.total, khrRate)
   const cfg = { ...DEFAULT_INVOICE_CONFIG, ...config }
   const invoiceDate = formatInvoiceDate(sale.createdAt, sale.date)
   const sellerName = (sale.sellerName?.trim() || cfg.defaultSellerName).toUpperCase()
@@ -275,6 +291,13 @@ export function InvoicePageSheet({
     sale.remainingDebt !== undefined
       ? Math.max(0, sale.remainingDebt)
       : Math.max(0, totalWithDebt - sale.paid)
+  const formattedTotal = isKhr
+    ? formatInvoiceKhrAmount(invoiceTotalKhr)
+    : formatAmount(sale.total)
+  const formattedPaid =
+    isKhr && remainingBalance <= 0 && Math.abs(sale.paid - sale.total) < 0.005
+      ? formatInvoiceKhrAmount(invoiceTotalKhr)
+      : formatAmount(sale.paid)
   const emptyRowCount = Math.max(0, cfg.rowsPerPage - page.lines.length)
   const qrSeed = `${cfg.bankLabel}|${cfg.bankAccount}|${cfg.bankAccountName}`
   const resolvedQrUrl = resolveImageUrl(cfg.qrImageUrl) ?? undefined
@@ -413,6 +436,7 @@ export function InvoicePageSheet({
               ? { borderColor: cfg.borderColor }
               : { borderLeftColor: cfg.borderColor, borderRightColor: cfg.borderColor }
             const { netTotal } = computeCartLinePricing(line)
+            const { netTotalKhr } = computeCartLineKhrPricing(line, khrRate)
             const discountText = formatInvoiceLineDiscount(
               line,
               currency,
@@ -456,7 +480,7 @@ export function InvoicePageSheet({
                   className={`border-x ${rowBottomClass} px-1.5 py-0.5 text-right font-medium tabular-nums`}
                   style={{ ...cellBorderStyle, color: cfg.priceTextColor }}
                 >
-                  {formatAmount(netTotal)}
+                  {isKhr ? formatInvoiceKhrAmount(netTotalKhr) : formatAmount(netTotal)}
                 </td>
               </tr>
             )
@@ -555,7 +579,7 @@ export function InvoicePageSheet({
             >
               {page.isLastPage ? (
                 <span className="font-bold" style={{ color: cfg.totalTextColor }}>
-                  {formatAmount(sale.total)}
+                  {formattedTotal}
                 </span>
               ) : (
                 <span className="italic text-[#111111]">Continue...</span>
@@ -576,7 +600,7 @@ export function InvoicePageSheet({
               className="border px-2 py-0.5 text-right font-medium tabular-nums"
               style={{ borderColor: cfg.borderColor, color: cfg.paidTextColor }}
             >
-              {page.isLastPage ? formatAmount(sale.paid) : ""}
+              {page.isLastPage ? formattedPaid : ""}
             </td>
           </tr>
 
@@ -629,8 +653,13 @@ export function printInvoiceDocument(
   currency: SaleCurrency = "khr",
 ): boolean {
   const cfg = { ...DEFAULT_INVOICE_CONFIG, ...config }
+  const isKhr = currency === "khr"
   const formatAmount = (amount: number) =>
     formatInvoiceAmount(amount, currency, khrRate)
+  const invoiceTotalKhr =
+    sale.lines.length > 0
+      ? computeCartTotalsKhr(sale.lines, khrRate, sale.discountPercent).totalKhr
+      : toKhrAmount(sale.total, khrRate)
   const pages = paginateInvoiceLines(sale.lines, cfg.rowsPerPage)
   const invoiceDate = formatInvoiceDate(sale.createdAt, sale.date)
   const sellerName = (sale.sellerName?.trim() || cfg.defaultSellerName).toUpperCase()
@@ -643,6 +672,13 @@ export function printInvoiceDocument(
     sale.remainingDebt !== undefined
       ? Math.max(0, sale.remainingDebt)
       : Math.max(0, totalWithDebt - sale.paid)
+  const formattedTotal = isKhr
+    ? formatInvoiceKhrAmount(invoiceTotalKhr)
+    : formatAmount(sale.total)
+  const formattedPaid =
+    isKhr && remainingBalance <= 0 && Math.abs(sale.paid - sale.total) < 0.005
+      ? formatInvoiceKhrAmount(invoiceTotalKhr)
+      : formatAmount(sale.paid)
   const qrSeed = `${cfg.bankLabel}|${cfg.bankAccount}|${cfg.bankAccountName}`
   const resolvedQrUrl = resolveImageUrl(cfg.qrImageUrl)
   const qrHtml = resolvedQrUrl
@@ -659,6 +695,7 @@ export function printInvoiceDocument(
           const isLast = index === page.lines.length - 1 && emptyRowCount === 0
           const rowClass = isLast ? "row-last" : "row-dotted"
           const { netTotal } = computeCartLinePricing(line)
+          const { netTotalKhr } = computeCartLineKhrPricing(line, khrRate)
           const discountText = formatInvoiceLineDiscount(
             line,
             currency,
@@ -671,7 +708,7 @@ export function printInvoiceDocument(
             <td class="col-qty">${escapeHtml(formatInvoiceQuantity(line))}</td>
             <td class="col-price">${escapeHtml(formatAmount(line.unitPrice))}</td>
             <td class="col-discount">${escapeHtml(discountText)}</td>
-            <td class="col-total">${escapeHtml(formatAmount(netTotal))}</td>
+            <td class="col-total">${escapeHtml(isKhr ? formatInvoiceKhrAmount(netTotalKhr) : formatAmount(netTotal))}</td>
           </tr>`
         })
         .join("")
@@ -692,11 +729,11 @@ export function printInvoiceDocument(
         .join("")
 
       const grandTotalCell = page.isLastPage
-        ? `<span class="total-val bold">${escapeHtml(formatAmount(sale.total))}</span>`
+        ? `<span class="total-val bold">${escapeHtml(formattedTotal)}</span>`
         : `<span class="continue-text">Continue...</span>`
 
       const paidCell = page.isLastPage
-        ? `<span class="paid-val">${escapeHtml(formatAmount(sale.paid))}</span>`
+        ? `<span class="paid-val">${escapeHtml(formattedPaid)}</span>`
         : ""
       const balanceCell = page.isLastPage
         ? `<span class="debt-val bold">${escapeHtml(formatAmount(remainingBalance))}</span>`

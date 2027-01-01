@@ -60,10 +60,13 @@ function unwrapData<T>(payload: T | { data: T }): T {
 }
 
 class UnitService {
-  listUnits = async (): Promise<MasterUnitRecord[]> => {
+  listUnits = async (params?: {
+    search?: string
+    activeOnly?: boolean
+  }): Promise<MasterUnitRecord[]> => {
     const response = await apiInstance.get<
       MasterUnitRecord[] | { data: MasterUnitRecord[] }
-    >("/units")
+    >("/units", { params })
     const data = unwrapData(response.data)
     return Array.isArray(data) ? data : []
   }

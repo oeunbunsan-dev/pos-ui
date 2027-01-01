@@ -48,6 +48,7 @@ import {
 } from "@/src/shared/apis/services/unit.service"
 import { ImageUploadField } from "@/src/shared/components/customs/form/image-upload-field"
 import { BarcodeSticker } from "@/src/shared/features/items/components/barcode-sticker"
+import { BaseUnitCombobox } from "@/src/shared/features/items/components/base-unit-combobox"
 import {
   ITEM_CATEGORIES,
   type PosItem,
@@ -98,6 +99,7 @@ interface ItemFormDialogProps {
   categories: string[]
   masterUnits?: MasterUnitRecord[]
   unitPresets?: UnitPresetApiRecord[]
+  onMasterUnitCreated?: (unit: MasterUnitRecord) => void
   onUnitPresetCreated?: (preset: UnitPresetApiRecord) => void
   onUnitPresetDeleted?: (presetId: string) => void
   onCategoryCreated?: (categoryLabel: string) => void
@@ -112,6 +114,7 @@ export function ItemFormDialog({
   categories,
   masterUnits = [],
   unitPresets = [],
+  onMasterUnitCreated,
   onUnitPresetCreated,
   onCategoryCreated,
   onSubmit,
@@ -167,8 +170,8 @@ export function ItemFormDialog({
       const parsed = Number.parseFloat(raw)
       if (Number.isNaN(parsed) || parsed <= 0) return 0
       return currency === "khr"
-        ? Number((parsed / safeKhrRate).toFixed(2))
-        : Number(parsed.toFixed(2))
+        ? Number((parsed / safeKhrRate).toFixed(4))
+        : Number(parsed.toFixed(4))
     },
     [priceCurrency, safeKhrRate]
   )
@@ -644,10 +647,10 @@ export function ItemFormDialog({
             barcode: u.barcode.trim() || null,
             costPrice: hasUnitCost
               ? toUsdNumber(u.costPrice)
-              : Number((safeCost * factor).toFixed(2)),
+              : Number((safeCost * factor).toFixed(4)),
             sellingPrice: hasUnitSell
               ? toUsdNumber(u.sellingPrice)
-              : Number((safeSelling * factor).toFixed(2)),
+              : Number((safeSelling * factor).toFixed(4)),
             isBaseUnit: false,
             isDefaultSale: u.isDefaultSale,
             isDefaultReceive: u.isDefaultReceive,
@@ -894,12 +897,14 @@ export function ItemFormDialog({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="grid gap-2">
                 <Label htmlFor="item-base-unit">{t.items.baseUnit}</Label>
-                <Input
+                <BaseUnitCombobox
                   id="item-base-unit"
-                  list="item-form-master-units"
-                  placeholder={t.items.baseUnitPlaceholder}
                   value={baseUnit}
-                  onChange={(e) => setBaseUnit(e.target.value)}
+                  onChange={setBaseUnit}
+                  masterUnits={masterUnits}
+                  onUnitCreated={onMasterUnitCreated}
+                  disabled={isSubmitting}
+                  placeholder={t.items.baseUnitPlaceholder}
                 />
               </div>
 

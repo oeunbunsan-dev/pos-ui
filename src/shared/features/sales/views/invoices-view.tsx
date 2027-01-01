@@ -69,6 +69,7 @@ import {
   type CompletedSale,
   formatKhr,
   formatUsd,
+  toKhrAmount,
 } from "@/src/shared/features/sales/data/sale-data"
 import { useAppSettings } from "@/src/shared/providers/app-settings-provider"
 import { getApiErrorMessage } from "@/src/shared/utils/api-error"
@@ -164,10 +165,13 @@ function RepayInvoiceDialog({
 }: RepayInvoiceDialogProps) {
   const remainingUsd = Math.max(0, Number(invoice?.remainingDebt ?? 0) || 0)
   const effectiveRate = invoice?.khrRate ?? (khrRate > 0 ? khrRate : 4100)
+  const remainingKhr = toKhrAmount(remainingUsd, effectiveRate)
+  const fullKhrAmount =
+    remainingKhr > 0 ? remainingKhr : Math.round(remainingUsd * effectiveRate)
 
   const [currency, setCurrency] = React.useState<"usd" | "khr">("khr")
   const [amountInput, setAmountInput] = React.useState(
-    remainingUsd > 0 ? String(Math.round(remainingUsd * effectiveRate)) : ""
+    fullKhrAmount > 0 ? String(fullKhrAmount) : ""
   )
   const [paymentMethod, setPaymentMethod] =
     React.useState<SalePaymentMethod>("cash")
@@ -179,11 +183,18 @@ function RepayInvoiceDialog({
 
   const isKhr = currency === "khr"
   const parsedAmount = Number.parseFloat(amountInput)
+  const isFullKhrRepayment =
+    isKhr &&
+    Number.isFinite(parsedAmount) &&
+    fullKhrAmount > 0 &&
+    parsedAmount === fullKhrAmount
   const usdAmount =
     Number.isFinite(parsedAmount) && parsedAmount > 0
-      ? isKhr
-        ? Number((parsedAmount / effectiveRate).toFixed(2))
-        : Number(parsedAmount.toFixed(2))
+      ? isFullKhrRepayment
+        ? remainingUsd
+        : isKhr
+          ? Number((parsedAmount / effectiveRate).toFixed(2))
+          : Number(parsedAmount.toFixed(2))
       : 0
 
   const handleCurrencyToggle = (next: "usd" | "khr") => {
@@ -191,8 +202,13 @@ function RepayInvoiceDialog({
     if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
       setAmountInput(
         next === "khr"
-          ? String(Math.round(parsedAmount * effectiveRate))
-          : (parsedAmount / effectiveRate).toFixed(2)
+          ? String(
+              toKhrAmount(parsedAmount, effectiveRate) ||
+                Math.round(parsedAmount * effectiveRate)
+            )
+          : isFullKhrRepayment
+            ? remainingUsd.toFixed(2)
+            : (parsedAmount / effectiveRate).toFixed(2)
       )
     }
     setCurrency(next)
@@ -201,9 +217,7 @@ function RepayInvoiceDialog({
   const handlePayFull = () => {
     setError("")
     setAmountInput(
-      isKhr
-        ? String(Math.round(remainingUsd * effectiveRate))
-        : remainingUsd.toFixed(2)
+      isKhr ? String(fullKhrAmount) : remainingUsd.toFixed(2)
     )
   }
 

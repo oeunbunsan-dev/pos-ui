@@ -1375,6 +1375,11 @@ export function ItemView() {
         categories={categoryOptions}
         masterUnits={masterUnits}
         unitPresets={unitPresets}
+        onMasterUnitCreated={(created) =>
+          setMasterUnits((prev) =>
+            prev.some((u) => u.id === created.id) ? prev : [...prev, created]
+          )
+        }
         onUnitPresetCreated={(created) =>
           setUnitPresets((prev) => [...prev, created])
         }

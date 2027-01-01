@@ -392,6 +392,9 @@ export const kh: TranslationDictionary = {
     restock: "បន្ថែមស្តុក",
     baseUnit: "ឯកតាមូលដ្ឋាន",
     baseUnitPlaceholder: "ឧ. pcs, bottle, can",
+    createUnit: "បង្កើត",
+    unitCreateError: "មិនអាចបង្កើតឯកតាបានទេ។ សូមព្យាយាមម្តងទៀត។",
+    noUnitsFound: "រកមិនឃើញឯកតា",
     packagingUnits: "ឯកតាវេចខ្ចប់ (ប្រអប់/កញ្ចប់)",
     packagingUnitsDesc:
       "កំណត់ប្រអប់ កញ្ចប់ ឬកេស ជាមួយតម្លៃ និងបាកូដផ្ទាល់ខ្លួន (ឧ. 1 box = 12 bottle)។",

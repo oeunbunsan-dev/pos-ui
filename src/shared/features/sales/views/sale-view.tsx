@@ -73,7 +73,9 @@ import {
 import { SaleImagePreviewDialog } from "@/src/shared/features/sales/components/sale-image-preview-dialog"
 import { SaleReceiptDialog } from "@/src/shared/features/sales/components/sale-receipt-dialog"
 import {
+  computeCartLineKhrPricing,
   computeCartLinePricing,
+  computeCartTotalsKhr,
   formatKhr,
   formatKhrAmount,
   formatUsd,
@@ -741,8 +743,12 @@ export function SaleView() {
   const oldDebt = isRegisteredCustomer ? selectedCustomer.debtBalance : 0
   const totalWithDebt = grandTotal + oldDebt
 
-  const grandTotalKhr = toKhrAmount(grandTotal, khrRate)
-  const totalWithDebtKhr = toKhrAmount(totalWithDebt, khrRate)
+  const grandTotalKhr = React.useMemo(
+    () => computeCartTotalsKhr(cart, khrRate).totalKhr,
+    [cart, khrRate]
+  )
+  const totalWithDebtKhr =
+    oldDebt > 0 ? grandTotalKhr + toKhrAmount(oldDebt, khrRate) : grandTotalKhr
 
   const formatPrice = React.useCallback(
     (usdAmount: number) =>
@@ -2231,6 +2237,7 @@ export function SaleView() {
                 const hasMultipleUnits = availableUnits.length > 1
                 const lineImageUrl = resolveImageUrl(line.item.imageUrl)
                 const linePricing = computeCartLinePricing(line)
+                const lineKhrPricing = computeCartLineKhrPricing(line, khrRate)
                 const hasLineDiscount = linePricing.discountAmount > 0
                 const lineDiscType: LineDiscountType =
                   line.discountType === "amount" ? "amount" : "percent"
@@ -2308,7 +2315,7 @@ export function SaleView() {
                               {hasLineDiscount
                                 ? lineDiscType === "percent"
                                   ? `-${Number(lineDiscVal.toFixed(2))}%`
-                                  : `-${formatPrice(linePricing.discountAmount)}`
+                                  : `-${isKhr ? formatKhrAmount(lineKhrPricing.discountAmountKhr) : formatUsd(linePricing.discountAmount)}`
                                 : t.sales.discount}
                             </span>
                           </button>
@@ -2355,11 +2362,15 @@ export function SaleView() {
                         <div className="min-w-16 shrink-0 text-right tabular-nums">
                           {hasLineDiscount && (
                             <p className="text-[10px] text-muted-foreground line-through">
-                              {formatPrice(linePricing.grossTotal)}
+                              {isKhr
+                                ? formatKhrAmount(lineKhrPricing.grossTotalKhr)
+                                : formatUsd(linePricing.grossTotal)}
                             </p>
                           )}
                           <span className="text-sm font-semibold text-foreground">
-                            {formatPrice(linePricing.netTotal)}
+                            {isKhr
+                              ? formatKhrAmount(lineKhrPricing.netTotalKhr)
+                              : formatUsd(linePricing.netTotal)}
                           </span>
                         </div>
                         <button
@@ -2417,7 +2428,7 @@ export function SaleView() {
                             lineDiscType === "percent"
                               ? 100
                               : isKhr
-                                ? toKhrAmount(linePricing.grossTotal, khrRate)
+                                ? lineKhrPricing.grossTotalKhr
                                 : Number(linePricing.grossTotal.toFixed(2))
                           }
                           step={

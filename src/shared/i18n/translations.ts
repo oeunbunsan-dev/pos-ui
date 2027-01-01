@@ -385,6 +385,9 @@ export interface TranslationDictionary {
     restock: string
     baseUnit: string
     baseUnitPlaceholder: string
+    createUnit: string
+    unitCreateError: string
+    noUnitsFound: string
     packagingUnits: string
     packagingUnitsDesc: string
     addUnit: string

@@ -397,6 +397,9 @@ export const en: TranslationDictionary = {
     restock: "Restock",
     baseUnit: "Base Unit",
     baseUnitPlaceholder: "e.g. pcs, bottle, can",
+    createUnit: "Create",
+    unitCreateError: "Unable to create unit. Please try again.",
+    noUnitsFound: "No units found",
     packagingUnits: "Packaging Units",
     packagingUnitsDesc:
       "Define boxes, packs, or cartons with their own prices and barcodes (e.g. 1 box = 12 bottles).",
